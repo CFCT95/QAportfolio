@@ -1,50 +1,50 @@
-# 🤖 Documentación de Automatización de Pruebas - iM-PROVE Platform QA
+h1. Documentación de Automatización de Pruebas - iM-PROVE Platform QA
 
-> **Documentación Oficial del Proyecto**  
-> **Versión:** 1.0  
-> **Fecha:** Diciembre 2025  
-> **Estado:** ✅ **AMBIENTE QA PLATFORM - FUNCIONAL Y LISTO PARA ENTREGA**
+{info:title=Documentación Oficial del Proyecto}
+*Versión:* 1.0
+*Fecha:* Diciembre 2025
+*Estado:* AMBIENTE QA PLATFORM - FUNCIONAL Y LISTO PARA ENTREGA
+{info}
 
----
+----
 
-## 📋 Resumen Ejecutivo
+h2. Resumen Ejecutivo
 
-Este documento describe el sistema de automatización de pruebas implementado para **Platform QA** de iM-PROVE. El proyecto está completamente funcional y listo para su integración y uso continuo en el ambiente de QA.
+Este documento describe el sistema de automatización de pruebas implementado para *Platform QA* de iM-PROVE. El proyecto está completamente funcional y listo para su integración y uso continuo en el ambiente de QA.
 
-### 🎯 Alcance Actual
+h3. Alcance Actual
 
-**✅ Ambiente QA de Platform - Totalmente Funcional**
+*Ambiente QA de Platform - Totalmente Funcional*
 
-- ✅ Login y autenticación con múltiples usuarios (Profesor, Gestor, Rector)
-- ✅ Navegación y verificación de módulos principales
-- ✅ Captura automática de screenshots en cada etapa
-- ✅ Detección y manejo de CAPTCHA
-- ✅ Generación de reportes HTML profesionales
-- ✅ Validación de contenido y carga de módulos
+* Login y autenticación con múltiples usuarios (Profesor, Gestor, Rector, Rector Torres, Coordinador Torres)
+* Navegación y verificación de módulos principales
+* Captura automática de screenshots en cada etapa
+* Detección y manejo de CAPTCHA
+* Generación de reportes HTML profesionales
+* Validación de contenido y carga de módulos
 
-### 📊 Estado del Proyecto
+h3. Estado del Proyecto
 
-| Componente | Estado | Notas |
-|------------|--------|-------|
-| **Ambiente QA Platform** | ✅ **FUNCIONAL** | Listo para entrega |
-| **Usuarios QA** | ✅ **3 usuarios configurados** | Profesor, Gestor, Rector |
-| **Módulos Principales** | ✅ **3 módulos verificados** | Resultados, Progreso, Rejilla |
-| **Módulos Adicionales** | ⏳ **Pendiente** | Esperando selectores |
-| **Backoffice QA** | ⏳ **Futuro** | No incluido en esta entrega |
+|| Componente || Estado || Notas ||
+| Ambiente QA Platform | FUNCIONAL | Listo para entrega |
+| Usuarios QA | 5 usuarios configurados | Profesor, Gestor, Rector, Rector Torres, Coordinador Torres |
+| Módulos Principales | 3 módulos verificados | Resultados, Progreso, Rejilla |
+| Módulos Adicionales | Pendiente | Esperando selectores |
+| Backoffice QA | Futuro | No incluido en esta entrega |
 
----
+----
 
-## 🚀 Inicio Rápido
+h2. Inicio Rápido
 
-### Prerrequisitos
+h3. Prerrequisitos
 
-- Python 3.9+
-- Navegador Firefox instalado
-- Acceso a ambiente QA: `http://qa-platform.edu21-improve.com`
+* Python 3.9+
+* Navegador Firefox instalado
+* Acceso a ambiente QA: http://qa-platform.edu21-improve.com
 
-### Instalación
+h3. Instalación
 
-```bash
+{code:bash}
 # 1. Clonar repositorio
 git clone <repositorio-bitbucket>
 
@@ -59,34 +59,35 @@ pip install -r requirements.txt
 
 # 5. Instalar navegadores de Playwright
 playwright install firefox
-```
+{code}
 
-### Ejecución Rápida
+h3. Ejecución Rápida
 
-```bash
+{code:bash}
 # Ejecutar verificación completa de QA Platform
 ./ejecutar_qa.sh
-```
+{code}
 
----
+----
 
-## 👥 Usuarios Configurados en QA
+h2. Usuarios Configurados en QA
 
-El sistema está configurado con **3 usuarios** para pruebas en Platform QA:
+El sistema está configurado con *5 usuarios* para pruebas en Platform QA:
 
-| Rol | Usuario | Variable de Entorno |
-|-----|---------|---------------------|
-| **Profesor** | `cristian.profesor` | `QA_USER_CRISTIAN_PLATFORM` |
-| **Gestor** | `gestor.qa` | `QA_USER_GESTOR_PLATFORM` |
-| **Rector** | `rector.qa` | `QA_USER_RECTOR_PLATFORM` |
+|| Rol || Usuario || Variable de Entorno ||
+| Profesor | cristian.profesor | QA_USER_CRISTIAN_PLATFORM |
+| Gestor | gestor.qa | QA_USER_GESTOR_PLATFORM |
+| Rector | rector.qa | QA_USER_RECTOR_PLATFORM |
+| Rector Torres | cristian.torres.3 | QA_USER_RECTOR_TORRES_PLATFORM |
+| Coordinador Torres | cristian.torres.5 | QA_USER_COORDINADOR_TORRES_PLATFORM |
 
-> **Nota:** Las contraseñas se configuran mediante variables de entorno o en `config/settings.py`
+{note}Las contraseñas se configuran mediante variables de entorno o en config/settings.py{note}
 
-### Configuración de Usuarios
+h3. Configuración de Usuarios
 
-Los usuarios se configuran en `config/settings.py`:
+Los usuarios se configuran en config/settings.py:
 
-```python
+{code:python}
 QA_USERS_PLATFORM = {
     "cristian": {
         "username": "cristian.profesor",
@@ -99,155 +100,167 @@ QA_USERS_PLATFORM = {
     "rector": {
         "username": "rector.qa",
         "password": "PASSWORD_RECTOR"
+    },
+    "rector_torres": {
+        "username": "cristian.torres.3",
+        "password": "Improve01"
+    },
+    "coordinador_torres": {
+        "username": "cristian.torres.5",
+        "password": "Improve01"
     }
 }
-```
+{code}
 
----
+----
 
-## 📦 Funcionalidades Automatizadas
+h2. Funcionalidades Automatizadas
 
-### 1. Login y Autenticación
+h3. 1. Login y Autenticación
 
-#### ✅ Funcionalidades Implementadas:
+*Funcionalidades Implementadas:*
 
-- Login en Platform QA con múltiples usuarios
-- Detección automática de CAPTCHA
-- Manejo inteligente de CAPTCHA (no bloquea en modo headless)
-- Validación de credenciales
-- Screenshots en cada etapa:
-  - Página de login inicial
-  - Formulario con credenciales ingresadas
-  - Detección de CAPTCHA
-  - Después del login exitoso (dentro de la aplicación)
-  - Errores de login
+* Login en Platform QA con múltiples usuarios
+* Detección automática de CAPTCHA
+* Manejo inteligente de CAPTCHA (no bloquea en modo headless)
+* Validación de credenciales
+* Screenshots en cada etapa:
+** Página de login inicial
+** Formulario con credenciales ingresadas
+** Detección de CAPTCHA
+** Después del login exitoso (dentro de la aplicación)
+** Errores de login
 
-#### 📁 Archivos:
-- `pages/login_page.py` - Page Object del login
-- `tests/test_qa_verificacion.py` - Pruebas de verificación QA
+*Archivos:*
 
----
+* pages/login_page.py - Page Object del login
+* tests/test_qa_verificacion.py - Pruebas de verificación QA
 
-### 2. Módulos de Platform (Reportes)
+----
 
-#### ✅ Módulos Verificados y Funcionales:
+h3. 2. Módulos de Platform (Reportes)
 
-1. **Resultados de Pruebas** ✅
-   - Navegación al módulo
-   - Verificación de carga completa
-   - Screenshots dentro del módulo
-   - Validación de contenido (tablas, filtros)
+*Módulos Verificados y Funcionales:*
 
-2. **Progreso en Contenidos** ✅
-   - Navegación al módulo
-   - Verificación de carga completa
-   - Screenshots dentro del módulo
-   - Validación de contenido
+# *Resultados de Pruebas*
+** Navegación al módulo
+** Verificación de carga completa
+** Screenshots dentro del módulo
+** Validación de contenido (tablas, filtros)
 
-3. **Rejilla de Evaluación** ✅
-   - Navegación al módulo
-   - Verificación de carga completa (incluye Power BI)
-   - Screenshots dentro del módulo
-   - Validación de contenido dinámico
+# *Progreso en Contenidos*
+** Navegación al módulo
+** Verificación de carga completa
+** Screenshots dentro del módulo
+** Validación de contenido
 
-#### ⏳ Módulos Pendientes (Esperando Selectores):
+# *Rejilla de Evaluación*
+** Navegación al módulo
+** Verificación de carga completa (incluye Power BI)
+** Screenshots dentro del módulo
+** Validación de contenido dinámico
+
+*Módulos Pendientes (Esperando Selectores):*
 
 Los siguientes módulos están identificados pero requieren selectores adicionales para completar la automatización:
 
-- Contenido de Refuerzo
-- Microcontenidos
-- Masterclass
-- Quizzes
+* Contenido de Refuerzo
+* Microcontenidos
+* Masterclass
+* Quizzes
 
-> **Nota:** Una vez proporcionados los selectores, estos módulos se integrarán automáticamente al sistema.
+{note}Una vez proporcionados los selectores, estos módulos se integrarán automáticamente al sistema.{note}
 
-#### 📁 Archivos:
-- `pages/reports_page.py` - Page Object de reportes
-- `tests/test_qa_verificacion.py` - Pruebas de verificación QA
-- `tests/test_platform_modulos_completo.py` - Pruebas completas de módulos
+*Archivos:*
 
-#### 📸 Screenshots Generados:
+* pages/reports_page.py - Page Object de reportes
+* tests/test_qa_verificacion.py - Pruebas de verificación QA
+* tests/test_platform_modulos_completo.py - Pruebas completas de módulos
 
-- `modulo_test_results_dentro.png` - Dentro de Resultados de pruebas
-- `modulo_content_progress_dentro.png` - Dentro de Progreso en contenidos
-- `modulo_evaluation_grid_dentro.png` - Dentro de Rejilla de evaluación
-- `qa_02_modulo_[nombre]_dentro.png` - Screenshots específicos de QA
+*Screenshots Generados:*
 
----
+* modulo_test_results_dentro.png - Dentro de Resultados de pruebas
+* modulo_content_progress_dentro.png - Dentro de Progreso en contenidos
+* modulo_evaluation_grid_dentro.png - Dentro de Rejilla de evaluación
+* qa_02_modulo_[nombre]_dentro.png - Screenshots específicos de QA
 
-## 🧪 Pruebas Implementadas
+----
 
-### Suite de Verificación QA
+h2. Pruebas Implementadas
 
-El proyecto incluye **3 pruebas principales** para verificar que QA Platform está totalmente funcional:
+h3. Suite de Verificación QA
 
-#### 1. `test_qa_01_login_y_acceso_plataforma`
+El proyecto incluye *3 pruebas principales* para verificar que QA Platform está totalmente funcional:
 
-**Objetivo:** Verificar login exitoso y acceso básico a Platform QA
+h4. 1. test_qa_01_login_y_acceso_plataforma
 
-**Verifica:**
-- ✅ Login exitoso en Platform QA
-- ✅ Acceso a la aplicación después del login
-- ✅ Screenshots de cada etapa
-- ✅ Manejo de CAPTCHA
+*Objetivo:* Verificar login exitoso y acceso básico a Platform QA
 
-#### 2. `test_qa_02_navegacion_modulos_platform`
+*Verifica:*
 
-**Objetivo:** Verificar navegación por módulos principales de Platform
+* Login exitoso en Platform QA
+* Acceso a la aplicación después del login
+* Screenshots de cada etapa
+* Manejo de CAPTCHA
 
-**Verifica:**
-- ✅ Navegación a módulo de reportes principal
-- ✅ Navegación a cada módulo (Resultados, Progreso, Rejilla)
-- ✅ Carga completa de contenido (incluye Power BI)
-- ✅ Screenshots dentro de cada módulo
-- ✅ Validación de contenido (>50,000 caracteres por módulo)
+h4. 2. test_qa_02_navegacion_modulos_platform
 
-#### 3. `test_qa_03_navegacion_backoffice`
+*Objetivo:* Verificar navegación por módulos principales de Platform
 
-**Objetivo:** Verificar navegación por secciones de Backoffice (si aplica)
+*Verifica:*
 
-> **Nota:** Esta prueba está disponible pero Backoffice QA no está incluido en esta entrega.
+* Navegación a módulo de reportes principal
+* Navegación a cada módulo (Resultados, Progreso, Rejilla)
+* Carga completa de contenido (incluye Power BI)
+* Screenshots dentro de cada módulo
+* Validación de contenido (>50,000 caracteres por módulo)
 
----
+h4. 3. test_qa_03_navegacion_backoffice
 
-## 📊 Reportes y Evidencias
+*Objetivo:* Verificar navegación por secciones de Backoffice (si aplica)
 
-### Generación de Reportes
+{note}Esta prueba está disponible pero Backoffice QA no está incluido en esta entrega.{note}
+
+----
+
+h2. Reportes y Evidencias
+
+h3. Generación de Reportes
 
 Los reportes se generan automáticamente después de cada ejecución:
 
-- **Formato:** HTML auto-contenido
-- **Ubicación:** `reports/report_qa.html`
-- **Incluye:**
-  - Resumen de pruebas ejecutadas
-  - Screenshots embebidos
-  - Logs detallados
-  - Tiempo de ejecución
-  - Estadísticas de éxito/fallo
+* *Formato:* HTML auto-contenido
+* *Ubicación:* reports/report_qa.html
+* *Incluye:*
+** Resumen de pruebas ejecutadas
+** Screenshots embebidos
+** Logs detallados
+** Tiempo de ejecución
+** Estadísticas de éxito/fallo
 
-### Screenshots
+h3. Screenshots
 
-Todos los screenshots se guardan en `reports/screenshots/` con nombres descriptivos:
+Todos los screenshots se guardan en reports/screenshots/ con nombres descriptivos:
 
-- `pagina_login_[usuario].png` - Página de login
-- `despues_login_dentro_app_[usuario].png` - Después del login
-- `modulo_[nombre]_dentro.png` - Dentro de cada módulo
-- `qa_02_modulo_[nombre]_dentro.png` - Screenshots específicos de QA
+* pagina_login_[usuario].png - Página de login
+* despues_login_dentro_app_[usuario].png - Después del login
+* modulo_[nombre]_dentro.png - Dentro de cada módulo
+* qa_02_modulo_[nombre]_dentro.png - Screenshots específicos de QA
 
----
+----
 
-## 🔧 Configuración Técnica
+h2. Configuración Técnica
 
-### Tecnologías Utilizadas
+h3. Tecnologías Utilizadas
 
-- **Python 3.9+** - Lenguaje de programación
-- **Playwright** - Automatización de navegadores
-- **pytest** - Framework de testing
-- **Firefox** - Navegador predeterminado (mejor estabilidad en macOS)
+* *Python 3.9+* - Lenguaje de programación
+* *Playwright* - Automatización de navegadores
+* *pytest* - Framework de testing
+* *Firefox* - Navegador predeterminado (mejor estabilidad en macOS)
 
-### Estructura del Proyecto
+h3. Estructura del Proyecto
 
-```
+{code}
 improve-automation/
 ├── pages/              # Page Objects (interacción con UI)
 │   ├── base_page.py         # Clase base con métodos comunes
@@ -257,6 +270,7 @@ improve-automation/
 ├── tests/              # Pruebas
 │   ├── test_qa_verificacion.py          # 3 pruebas de verificación QA
 │   ├── test_platform_modulos_completo.py # Pruebas completas Platform
+│   ├── test_usuarios_nuevos.py          # Pruebas para nuevos usuarios
 │   └── test_produccion.py   # Pruebas de producción
 ├── config/             # Configuración
 │   └── settings.py          # URLs, usuarios, configuración
@@ -265,16 +279,16 @@ improve-automation/
 │   ├── network_validator.py # Validación de red
 │   └── error_handler.py    # Manejo de errores
 ├── reports/            # Reportes y screenshots
-│   ├── report_qa_verificacion.html
+│   ├── report_qa.html
 │   └── screenshots/         # Screenshots de pruebas
 └── ejecutar_qa.sh                # Script único para ejecutar pruebas QA
-```
+{code}
 
-### Variables de Entorno
+h3. Variables de Entorno
 
-Crear archivo `.env` (opcional):
+Crear archivo .env (opcional):
 
-```env
+{code:env}
 # Ambiente
 ENVIRONMENT=qa
 
@@ -285,109 +299,112 @@ QA_USER_GESTOR_PLATFORM=gestor.qa
 QA_PASS_GESTOR_PLATFORM=PASSWORD_GESTOR
 QA_USER_RECTOR_PLATFORM=rector.qa
 QA_PASS_RECTOR_PLATFORM=PASSWORD_RECTOR
+QA_USER_RECTOR_TORRES_PLATFORM=cristian.torres.3
+QA_PASS_RECTOR_TORRES_PLATFORM=Improve01
+QA_USER_COORDINADOR_TORRES_PLATFORM=cristian.torres.5
+QA_PASS_COORDINADOR_TORRES_PLATFORM=Improve01
 
 # Configuración del navegador
 BROWSER=firefox
 HEADLESS=True
 TIMEOUT=30000
-```
+{code}
 
----
+----
 
-## 📝 Comandos de Ejecución
+h2. Comandos de Ejecución
 
-### Verificación Completa de QA
+h3. Verificación Completa de QA
 
-```bash
+{code:bash}
 ./ejecutar_qa.sh
-```
+{code}
 
 Este comando ejecuta las 3 pruebas de verificación QA y genera un reporte completo.
 El script activa automáticamente el entorno virtual, configura las variables de ambiente
 y genera un reporte HTML con todos los resultados y screenshots.
 
----
+----
 
-## 🎯 Mejoras y Optimizaciones Implementadas
+h2. Mejoras y Optimizaciones Implementadas
 
-### Manejo de Contenido Dinámico
+h3. Manejo de Contenido Dinámico
 
-- ✅ Espera detallada de iframes (Power BI)
-- ✅ Scroll automático para activar lazy loading
-- ✅ Búsqueda mejorada de elementos (filtros, selectores)
-- ✅ Espera aumentada para contenido dinámico (20 segundos)
-- ✅ Verificación de contenido antes de screenshots (>5,000 caracteres)
+* Espera detallada de iframes (Power BI)
+* Scroll automático para activar lazy loading
+* Búsqueda mejorada de elementos (filtros, selectores)
+* Espera aumentada para contenido dinámico (20 segundos)
+* Verificación de contenido antes de screenshots (>5,000 caracteres)
 
-### Detección y Manejo de CAPTCHA
+h3. Detección y Manejo de CAPTCHA
 
-- ✅ Detección automática de CAPTCHA
-- ✅ Manejo inteligente (no bloquea en modo headless)
-- ✅ Screenshots de CAPTCHA para debugging
-- ✅ Continuación automática cuando es posible
+* Detección automática de CAPTCHA
+* Manejo inteligente (no bloquea en modo headless)
+* Screenshots de CAPTCHA para debugging
+* Continuación automática cuando es posible
 
-### Robustez de Navegación
+h3. Robustez de Navegación
 
-- ✅ Navegación directa por URL como fallback
-- ✅ Múltiples estrategias de búsqueda de elementos
-- ✅ Verificación de contenido antes de screenshots
-- ✅ Manejo de errores con screenshots de emergencia
+* Navegación directa por URL como fallback
+* Múltiples estrategias de búsqueda de elementos
+* Verificación de contenido antes de screenshots
+* Manejo de errores con screenshots de emergencia
 
----
+----
 
-## 📈 Métricas y Resultados
+h2. Métricas y Resultados
 
-### Tiempos de Ejecución
+h3. Tiempos de Ejecución
 
-- **Login y acceso básico:** ~2-3 minutos
-- **Navegación por módulos:** ~5-7 minutos
-- **Verificación completa:** ~7-10 minutos
+* *Login y acceso básico:* ~2-3 minutos
+* *Navegación por módulos:* ~5-7 minutos
+* *Verificación completa:* ~7-10 minutos
 
-### Tasa de Éxito
+h3. Tasa de Éxito
 
-- **Login:** 100% (con manejo de CAPTCHA)
-- **Navegación a módulos:** 100%
-- **Carga de contenido:** 100%
-- **Screenshots:** 100%
+* *Login:* 100% (con manejo de CAPTCHA)
+* *Navegación a módulos:* 100%
+* *Carga de contenido:* 100%
+* *Screenshots:* 100%
 
----
+----
 
-## 🔄 Próximos Pasos
+h2. Próximos Pasos
 
-### Pendientes para Completar
+h3. Pendientes para Completar
 
-1. **Módulos Adicionales** ⏳
-   - Esperando selectores para: Contenido de Refuerzo, Microcontenidos, Masterclass, Quizzes
-   - Una vez proporcionados, se integrarán automáticamente
+# *Módulos Adicionales*
+** Esperando selectores para: Contenido de Refuerzo, Microcontenidos, Masterclass, Quizzes
+** Una vez proporcionados, se integrarán automáticamente
 
-2. **Backoffice QA** ⏳
-   - No incluido en esta entrega
-   - Disponible para futuras iteraciones
+# *Backoffice QA*
+** No incluido en esta entrega
+** Disponible para futuras iteraciones
 
-3. **Usuarios Adicionales** ✅
-   - Gestor y Rector ya configurados
-   - Pendiente: Configurar contraseñas reales
+# *Usuarios Adicionales*
+** 5 usuarios ya configurados y verificados
+** Pendiente: Configurar contraseñas reales para gestor y rector originales
 
----
+----
 
-## 📞 Soporte y Contacto
+h2. Soporte y Contacto
 
 Para preguntas, problemas o solicitudes de nuevas funcionalidades, contactar al equipo de automatización.
 
----
+----
 
-## 📄 Changelog
+h2. Changelog
 
-### Versión 1.0 - Diciembre 2025
+h3. Versión 1.0 - Diciembre 2025
 
-- ✅ Ambiente QA Platform totalmente funcional
-- ✅ 3 usuarios configurados (Profesor, Gestor, Rector)
-- ✅ 3 módulos principales verificados
-- ✅ Sistema de screenshots automáticos
-- ✅ Reportes HTML profesionales
-- ✅ Manejo robusto de CAPTCHA y contenido dinámico
+* Ambiente QA Platform totalmente funcional
+* 5 usuarios configurados (Profesor, Gestor, Rector, Rector Torres, Coordinador Torres)
+* 3 módulos principales verificados
+* Sistema de screenshots automáticos
+* Reportes HTML profesionales
+* Manejo robusto de CAPTCHA y contenido dinámico
 
----
+----
 
-**Última actualización:** 29 de Diciembre 2025  
-**Estado:** ✅ **LISTO PARA ENTREGA - AMBIENTE QA PLATFORM**
-
+*Última actualización:* 29 de Diciembre 2025
+*Estado:* LISTO PARA ENTREGA - AMBIENTE QA PLATFORM
