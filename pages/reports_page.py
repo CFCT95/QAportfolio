@@ -265,16 +265,16 @@ class ReportsPage(BasePage):
                         pass
                     
                     if element.is_visible(timeout=3000):
-                    # Si es un span, buscar el elemento padre clickeable
+                        # Si es un span, buscar el elemento padre clickeable
                         if "span" in selector or "menu-item" in selector:
                             # Buscar el elemento padre clickeable (a, button, o div con onclick)
                             try:
-                        parent = element.locator("..")
+                                parent = element.locator("..")
                                 if parent.count() > 0:
                                     # Verificar si el padre es clickeable
                                     parent_tag = parent.evaluate("el => el.tagName.toLowerCase()")
                                     if parent_tag in ['a', 'button'] or parent.get_attribute('onclick'):
-                            parent.click()
+                                        parent.click()
                                         clicked = True
                                     else:
                                         # Buscar un ancestro clickeable
@@ -282,14 +282,14 @@ class ReportsPage(BasePage):
                                         if ancestor.count() > 0:
                                             ancestor.click()
                                             clicked = True
-                        else:
-                            element.click()
+                                else:
+                                    element.click()
                                     clicked = True
                             except Exception:
                                 element.click()
                                 clicked = True
-                    else:
-                        element.click()
+                        else:
+                            element.click()
                             clicked = True
                     else:
                         element.click()
@@ -301,16 +301,16 @@ class ReportsPage(BasePage):
                         
                         # SIEMPRE tomar screenshot después de navegar
                         if take_screenshot:
-                        try:
-                            # Esperar a que la página esté completamente cargada
                             try:
-                                self.page.wait_for_load_state("networkidle", timeout=20000)
-                            except Exception:
+                                # Esperar a que la página esté completamente cargada
                                 try:
-                                    self.page.wait_for_load_state("load", timeout=15000)
+                                    self.page.wait_for_load_state("networkidle", timeout=20000)
                                 except Exception:
-                                    pass
-                            
+                                    try:
+                                        self.page.wait_for_load_state("load", timeout=15000)
+                                    except Exception:
+                                        pass
+                                
                                 # Esperar adicional para contenido dinámico
                                 self.page.wait_for_timeout(5000)
                                 
@@ -342,8 +342,8 @@ class ReportsPage(BasePage):
                                 except Exception:
                                     pass
                         break  # Salir del loop si se hizo click exitosamente
-                                except Exception:
-                                    continue
+            except Exception:
+                continue
                             
         # Estrategia 2: Buscar por texto extraído de los selectores
         if not clicked:
@@ -402,13 +402,13 @@ class ReportsPage(BasePage):
                                                 print(f"⚠️  Error al tomar screenshot: {str(e)}")
                                                 try:
                                                     self.take_screenshot(f"{screenshot_name or 'error'}_emergencia")
-                        except Exception:
+                                                except Exception:
                                                     pass
                                         break  # Salir del loop si se hizo click exitosamente
                                     except Exception:
                                         continue
-            except Exception:
-                continue
+                except Exception:
+                    continue
         
         # SIEMPRE tomar screenshot de la página actual si no se encontró el elemento
         if take_screenshot:
@@ -498,9 +498,9 @@ class ReportsPage(BasePage):
             if not navegado:
                 print(f"⚠️  No se pudo navegar por URL directa, intentando por menú...")
                 # Fallback: intentar por menú
-        selectors = [
-            "span.menu-item:has-text('Resultados de pruebas')",
-            "text=Resultados de pruebas",
+                selectors = [
+                    "span.menu-item:has-text('Resultados de pruebas')",
+                    "text=Resultados de pruebas",
                     "a:has-text('Resultados de pruebas')"
                 ]
                 self._click_report_item(selectors, "modulo_test_results", take_screenshot=False)
@@ -730,9 +730,9 @@ class ReportsPage(BasePage):
             if not navegado:
                 print(f"⚠️  No se pudo navegar por URL directa, intentando por menú...")
                 # Fallback: intentar por menú
-        selectors = [
-            "span.menu-item:has-text('Progreso en contenidos')",
-            "text=Progreso en contenidos",
+                selectors = [
+                    "span.menu-item:has-text('Progreso en contenidos')",
+                    "text=Progreso en contenidos",
                     "a:has-text('Progreso en contenidos')"
                 ]
                 self._click_report_item(selectors, "modulo_content_progress", take_screenshot=False)
@@ -962,9 +962,9 @@ class ReportsPage(BasePage):
             if not navegado:
                 print(f"⚠️  No se pudo navegar por URL directa, intentando por menú...")
                 # Fallback: intentar por menú
-        selectors = [
-            "span.menu-item:has-text('Rejilla de evaluación')",
-            "text=Rejilla de evaluación",
+                selectors = [
+                    "span.menu-item:has-text('Rejilla de evaluación')",
+                    "text=Rejilla de evaluación",
                     "a:has-text('Rejilla de evaluación')"
                 ]
                 self._click_report_item(selectors, "modulo_evaluation_grid", take_screenshot=False)
