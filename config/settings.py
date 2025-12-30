@@ -139,11 +139,11 @@ QA_USERS_PLATFORM = {
         "password": os.getenv("QA_PASS_RECTOR_PLATFORM", "PASSWORD_RECTOR")
     },
     "rector_torres": {
-        "username": os.getenv("QA_USER_RECTOR_TORRES_PLATFORM", "cristian.torres.3"),
+        "username": os.getenv("QA_USER_RECTOR_TORRES_PLATFORM", "cristian.torres.rector"),
         "password": os.getenv("QA_PASS_RECTOR_TORRES_PLATFORM", "Improve01")
     },
     "coordinador_torres": {
-        "username": os.getenv("QA_USER_COORDINADOR_TORRES_PLATFORM", "cristian.torres.5"),
+        "username": os.getenv("QA_USER_COORDINADOR_TORRES_PLATFORM", "cristian.torres.coordinador"),
         "password": os.getenv("QA_PASS_COORDINADOR_TORRES_PLATFORM", "Improve01")
     }
 }
