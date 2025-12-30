@@ -1,6 +1,6 @@
 """
-Page Object para la página de login
-Incluye manejo de CAPTCHA
+Manejo de la página de login de Platform
+Incluye la lógica para iniciar sesión y resolver CAPTCHA cuando aparece
 """
 from playwright.sync_api import Page, TimeoutError as PlaywrightTimeoutError
 from pages.base_page import BasePage
@@ -342,14 +342,24 @@ class LoginPage(BasePage):
     
     def login(self, username: str, password: str, login_url: str = None, handle_captcha: bool = True, take_screenshot_on_login: bool = True):
         """
-        Realiza el proceso completo de login con manejo robusto y detección de CAPTCHA
+        Inicia sesión en la plataforma con las credenciales proporcionadas
+        
+        Durante el proceso se toman capturas de pantalla en diferentes momentos:
+        - Al llegar a la página de login
+        - Después de ingresar las credenciales
+        - Si aparece un CAPTCHA
+        - Una vez dentro de la aplicación
+        
+        Si aparece un CAPTCHA, el sistema intenta manejarlo automáticamente.
+        En modo headless puede continuar aunque haya CAPTCHA, mientras que en modo
+        visual espera a que se resuelva manualmente.
         
         Args:
-            username: Nombre de usuario
-            password: Contraseña
-            login_url: URL de login (opcional, por defecto usa LOGIN_URL)
-            handle_captcha: Si True, intenta manejar el CAPTCHA si está presente
-            take_screenshot_on_login: Si True, toma screenshot después del login exitoso
+            username: Nombre de usuario para iniciar sesión
+            password: Contraseña del usuario
+            login_url: URL específica de login (opcional, usa la configurada por defecto)
+            handle_captcha: Si debe intentar resolver CAPTCHA automáticamente
+            take_screenshot_on_login: Si debe tomar capturas durante el proceso de login
         """
         # Si se proporciona una URL específica, navegar a ella
         if login_url:

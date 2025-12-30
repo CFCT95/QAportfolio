@@ -1,6 +1,6 @@
 """
-Page Object para la página de reportes
-Basado en la estructura visible en la captura de pantalla
+Manejo de los módulos de reportes de Platform
+Permite navegar entre los diferentes reportes disponibles y tomar capturas de pantalla
 """
 from playwright.sync_api import Page
 from pages.base_page import BasePage

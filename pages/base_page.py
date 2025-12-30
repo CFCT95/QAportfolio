@@ -1,6 +1,6 @@
 """
-Clase base para todas las páginas (Page Object Model)
-Contiene métodos comunes que pueden ser utilizados por todas las páginas
+Clase base con métodos comunes para interactuar con las páginas
+Todos los page objects heredan de esta clase para tener acceso a funciones básicas
 """
 from playwright.sync_api import Page, expect
 from config.settings import TIMEOUT, SCREENSHOTS_DIR, SHORT_WAIT, MEDIUM_WAIT

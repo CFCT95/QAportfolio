@@ -65,10 +65,7 @@ playwright install firefox
 
 ```bash
 # Ejecutar verificación completa de QA Platform
-./ejecutar_qa_verificacion.sh
-
-# O ejecutar pruebas rápidas
-./ejecutar_quick.sh qa
+./ejecutar_qa.sh
 ```
 
 ---
@@ -220,7 +217,7 @@ El proyecto incluye **3 pruebas principales** para verificar que QA Platform est
 Los reportes se generan automáticamente después de cada ejecución:
 
 - **Formato:** HTML auto-contenido
-- **Ubicación:** `reports/report_qa_verificacion.html`
+- **Ubicación:** `reports/report_qa.html`
 - **Incluye:**
   - Resumen de pruebas ejecutadas
   - Screenshots embebidos
@@ -270,9 +267,7 @@ improve-automation/
 ├── reports/            # Reportes y screenshots
 │   ├── report_qa_verificacion.html
 │   └── screenshots/         # Screenshots de pruebas
-├── ejecutar_qa_verificacion.sh  # Script para verificación QA
-├── ejecutar_quick.sh            # Pruebas rápidas
-└── ejecutar_todas_las_pruebas.sh # Script principal
+└── ejecutar_qa.sh                # Script único para ejecutar pruebas QA
 ```
 
 ### Variables de Entorno
@@ -304,26 +299,12 @@ TIMEOUT=30000
 ### Verificación Completa de QA
 
 ```bash
-./ejecutar_qa_verificacion.sh
+./ejecutar_qa.sh
 ```
 
 Este comando ejecuta las 3 pruebas de verificación QA y genera un reporte completo.
-
-### Pruebas Rápidas
-
-```bash
-./ejecutar_quick.sh qa
-```
-
-Ejecuta pruebas críticas (smoke + critical) en ambiente QA.
-
-### Todas las Pruebas
-
-```bash
-./ejecutar_todas_las_pruebas.sh "Release QA Diciembre 2025" qa
-```
-
-Ejecuta todas las pruebas disponibles en ambiente QA.
+El script activa automáticamente el entorno virtual, configura las variables de ambiente
+y genera un reporte HTML con todos los resultados y screenshots.
 
 ---
 
