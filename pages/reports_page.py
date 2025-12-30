@@ -265,16 +265,16 @@ class ReportsPage(BasePage):
                         pass
                     
                     if element.is_visible(timeout=3000):
-                        # Si es un span, buscar el elemento padre clickeable
+                    # Si es un span, buscar el elemento padre clickeable
                         if "span" in selector or "menu-item" in selector:
                             # Buscar el elemento padre clickeable (a, button, o div con onclick)
                             try:
-                                parent = element.locator("..")
+                        parent = element.locator("..")
                                 if parent.count() > 0:
                                     # Verificar si el padre es clickeable
                                     parent_tag = parent.evaluate("el => el.tagName.toLowerCase()")
                                     if parent_tag in ['a', 'button'] or parent.get_attribute('onclick'):
-                                        parent.click()
+                            parent.click()
                                         clicked = True
                                     else:
                                         # Buscar un ancestro clickeable
@@ -282,68 +282,68 @@ class ReportsPage(BasePage):
                                         if ancestor.count() > 0:
                                             ancestor.click()
                                             clicked = True
-                                        else:
-                                            element.click()
-                                            clicked = True
-                                else:
-                                    element.click()
+                        else:
+                            element.click()
                                     clicked = True
                             except Exception:
                                 element.click()
                                 clicked = True
-                        else:
-                            element.click()
+                    else:
+                        element.click()
                             clicked = True
+                    else:
+                        element.click()
+                        clicked = True
+                    
+                    if clicked:
+                        # Esperar a que la navegación ocurra
+                        wait_for_network_idle(self.page, timeout=15000)
                         
-                        if clicked:
-                            # Esperar a que la navegación ocurra
-                            wait_for_network_idle(self.page, timeout=15000)
-                            
-                            # SIEMPRE tomar screenshot después de navegar
-                            if take_screenshot:
+                        # SIEMPRE tomar screenshot después de navegar
+                        if take_screenshot:
+                        try:
+                            # Esperar a que la página esté completamente cargada
+                            try:
+                                self.page.wait_for_load_state("networkidle", timeout=20000)
+                            except Exception:
                                 try:
-                                    # Esperar a que la página esté completamente cargada
-                                    try:
-                                        self.page.wait_for_load_state("networkidle", timeout=20000)
-                                    except Exception:
-                                        try:
-                                            self.page.wait_for_load_state("load", timeout=15000)
-                                        except Exception:
-                                            pass
+                                    self.page.wait_for_load_state("load", timeout=15000)
+                                except Exception:
+                                    pass
+                            
+                                # Esperar adicional para contenido dinámico
+                                self.page.wait_for_timeout(5000)
+                                
+                                # Verificar que hay contenido antes de screenshot
+                                page_content = self.page.content()
+                                if len(page_content) > 1000:
+                                    # TOMAR SCREENSHOT DENTRO DEL MÓDULO - SIEMPRE
+                                    screenshot_name_final = screenshot_name or "modulo_navegado"
+                                    print(f"📸 Tomando screenshot DENTRO del módulo: {screenshot_name_final}")
+                                    screenshot_path = self.take_screenshot(screenshot_name_final)
                                     
-                                    # Esperar adicional para contenido dinámico
-                                    self.page.wait_for_timeout(5000)
+                                    if screenshot_path:
+                                        print(f"✅ Screenshot guardado: {screenshot_name_final}.png")
                                     
-                                    # Verificar que hay contenido antes de screenshot
-                                    page_content = self.page.content()
-                                    if len(page_content) > 1000:
-                                        # TOMAR SCREENSHOT DENTRO DEL MÓDULO - SIEMPRE
-                                        screenshot_name_final = screenshot_name or "modulo_navegado"
-                                        print(f"📸 Tomando screenshot DENTRO del módulo: {screenshot_name_final}")
-                                        screenshot_path = self.take_screenshot(screenshot_name_final)
-                                        
-                                        if screenshot_path:
-                                            print(f"✅ Screenshot guardado: {screenshot_name_final}.png")
-                                        
-                                        # Esperar un momento más y tomar otro screenshot para asegurar
-                                        self.page.wait_for_timeout(3000)
-                                        screenshot_path_2 = self.take_screenshot(f"{screenshot_name_final}_dentro")
-                                        
-                                        if screenshot_path_2:
-                                            print(f"✅ Screenshot adicional guardado: {screenshot_name_final}_dentro.png")
-                                    else:
-                                        print(f"⚠️  Contenido limitado, tomando screenshot de todas formas...")
-                                        self.take_screenshot(screenshot_name_final or "modulo_contenido_limite")
-                                except Exception as e:
-                                    print(f"⚠️  Error al tomar screenshot en navegación: {str(e)}")
-                                    # Intentar screenshot de emergencia
-                                    try:
-                                        self.take_screenshot(f"{screenshot_name or 'error'}_emergencia")
-                                    except Exception:
-                                        pass
-                            break  # Salir del loop si se hizo click exitosamente
-            except Exception:
-                continue
+                                    # Esperar un momento más y tomar otro screenshot para asegurar
+                                    self.page.wait_for_timeout(3000)
+                                    screenshot_path_2 = self.take_screenshot(f"{screenshot_name_final}_dentro")
+                                    
+                                    if screenshot_path_2:
+                                        print(f"✅ Screenshot adicional guardado: {screenshot_name_final}_dentro.png")
+                                else:
+                                    print(f"⚠️  Contenido limitado, tomando screenshot de todas formas...")
+                                    self.take_screenshot(screenshot_name_final or "modulo_contenido_limite")
+                            except Exception as e:
+                                print(f"⚠️  Error al tomar screenshot en navegación: {str(e)}")
+                                # Intentar screenshot de emergencia
+                                try:
+                                    self.take_screenshot(f"{screenshot_name or 'error'}_emergencia")
+                                except Exception:
+                                    pass
+                        break  # Salir del loop si se hizo click exitosamente
+                                except Exception:
+                                    continue
                             
         # Estrategia 2: Buscar por texto extraído de los selectores
         if not clicked:
@@ -402,13 +402,13 @@ class ReportsPage(BasePage):
                                                 print(f"⚠️  Error al tomar screenshot: {str(e)}")
                                                 try:
                                                     self.take_screenshot(f"{screenshot_name or 'error'}_emergencia")
-                                                except Exception:
+                        except Exception:
                                                     pass
                                         break  # Salir del loop si se hizo click exitosamente
                                     except Exception:
                                         continue
-                except Exception:
-                    continue
+            except Exception:
+                continue
         
         # SIEMPRE tomar screenshot de la página actual si no se encontró el elemento
         if take_screenshot:
@@ -442,7 +442,9 @@ class ReportsPage(BasePage):
             base_url = current_url.split('/reports')[0] if '/reports' in current_url else current_url.split('/login')[0] if '/login' in current_url else current_url.rsplit('/', 1)[0]
             
             # URLs posibles para el módulo de resultados de pruebas
+            # Usar /misc/ para QA según la estructura real
             posibles_urls = [
+                f"{base_url}/misc/reports/teacher/factor/profesor/test-results",
                 f"{base_url}/reports/teacher/factor/profesor/test-results",
                 f"{base_url}/reports/teacher/factor/profesor/test_results",
                 f"{base_url}/reports/test-results",
@@ -461,8 +463,17 @@ class ReportsPage(BasePage):
                     self.page.goto(url_intento, wait_until="domcontentloaded", timeout=15000)
                     self.page.wait_for_timeout(5000)
                     
-                    # Verificar que realmente navegamos
-                    if url_intento in self.page.url or '/test' in self.page.url.lower() or '/result' in self.page.url.lower():
+                    # Verificar que realmente navegamos y NO estamos en página de error
+                    page_content_check = self.page.content().lower()
+                    es_pagina_error = (
+                        'página no encontrada' in page_content_check or
+                        'page not found' in page_content_check or
+                        '404' in page_content_check or
+                        'not found' in page_content_check or
+                        'error 404' in page_content_check
+                    )
+                    
+                    if not es_pagina_error and (url_intento in self.page.url or '/test' in self.page.url.lower() or '/result' in self.page.url.lower()):
                         # Verificar que hay contenido del módulo
                         try:
                             tiene_tabla = self.page.locator("table, [role='table'], [class*='table']").count() > 0
@@ -473,8 +484,13 @@ class ReportsPage(BasePage):
                                 navegado = True
                                 url_final = url_intento
                                 break
+                            else:
+                                print(f"   ⚠️  URL válida pero contenido insuficiente")
                         except Exception:
                             pass
+                    elif es_pagina_error:
+                        print(f"   ❌ Página de error detectada, intentando siguiente URL...")
+                        continue
                 except Exception as e:
                     print(f"   ⚠️  Error con URL {url_intento}: {str(e)}")
                     continue
@@ -482,9 +498,9 @@ class ReportsPage(BasePage):
             if not navegado:
                 print(f"⚠️  No se pudo navegar por URL directa, intentando por menú...")
                 # Fallback: intentar por menú
-                selectors = [
-                    "span.menu-item:has-text('Resultados de pruebas')",
-                    "text=Resultados de pruebas",
+        selectors = [
+            "span.menu-item:has-text('Resultados de pruebas')",
+            "text=Resultados de pruebas",
                     "a:has-text('Resultados de pruebas')"
                 ]
                 self._click_report_item(selectors, "modulo_test_results", take_screenshot=False)
@@ -585,6 +601,22 @@ class ReportsPage(BasePage):
                     
                     # Verificar contenido antes de screenshot
                     page_content = self.page.content()
+                    page_content_lower = page_content.lower()
+                    
+                    # Verificar que NO estamos en página de error
+                    es_pagina_error = (
+                        'página no encontrada' in page_content_lower or
+                        'page not found' in page_content_lower or
+                        '404' in page_content_lower or
+                        'not found' in page_content_lower or
+                        'error 404' in page_content_lower
+                    )
+                    
+                    if es_pagina_error:
+                        print(f"   ❌ ERROR: Página de error detectada, no se tomará screenshot")
+                        print(f"   🔄 Intentando navegar de nuevo...")
+                        raise Exception("Página de error detectada - 404")
+                    
                     tiene_tabla = self.page.locator("table, [role='table'], [class*='table'], [class*='grid']").count() > 0
                     tiene_filtros = self.page.locator("select, [class*='filter'], [class*='Filter']").count() > 0
                     tiene_contenido = len(page_content) > 5000  # Aumentado a 5000
@@ -642,7 +674,9 @@ class ReportsPage(BasePage):
             base_url = current_url.split('/reports')[0] if '/reports' in current_url else current_url.split('/login')[0] if '/login' in current_url else current_url.rsplit('/', 1)[0]
             
             # URLs posibles para el módulo de progreso en contenidos
+            # Usar /misc/ para QA según la estructura real
             posibles_urls = [
+                f"{base_url}/misc/reports/teacher/factor/profesor/content-progress",
                 f"{base_url}/reports/teacher/factor/profesor/content-progress",
                 f"{base_url}/reports/teacher/factor/profesor/content_progress",
                 f"{base_url}/reports/content-progress",
@@ -661,8 +695,17 @@ class ReportsPage(BasePage):
                     self.page.goto(url_intento, wait_until="domcontentloaded", timeout=15000)
                     self.page.wait_for_timeout(5000)
                     
-                    # Verificar que realmente navegamos
-                    if url_intento in self.page.url or '/progress' in self.page.url.lower() or '/progreso' in self.page.url.lower() or '/content' in self.page.url.lower():
+                    # Verificar que realmente navegamos y NO estamos en página de error
+                    page_content_check = self.page.content().lower()
+                    es_pagina_error = (
+                        'página no encontrada' in page_content_check or
+                        'page not found' in page_content_check or
+                        '404' in page_content_check or
+                        'not found' in page_content_check or
+                        'error 404' in page_content_check
+                    )
+                    
+                    if not es_pagina_error and (url_intento in self.page.url or '/progress' in self.page.url.lower() or '/progreso' in self.page.url.lower() or '/content' in self.page.url.lower()):
                         # Verificar que hay contenido del módulo
                         try:
                             tiene_tabla = self.page.locator("table, [role='table'], [class*='table']").count() > 0
@@ -673,8 +716,13 @@ class ReportsPage(BasePage):
                                 navegado = True
                                 url_final = url_intento
                                 break
+                            else:
+                                print(f"   ⚠️  URL válida pero contenido insuficiente")
                         except Exception:
                             pass
+                    elif es_pagina_error:
+                        print(f"   ❌ Página de error detectada, intentando siguiente URL...")
+                        continue
                 except Exception as e:
                     print(f"   ⚠️  Error con URL {url_intento}: {str(e)}")
                     continue
@@ -682,7 +730,7 @@ class ReportsPage(BasePage):
             if not navegado:
                 print(f"⚠️  No se pudo navegar por URL directa, intentando por menú...")
                 # Fallback: intentar por menú
-                selectors = [
+        selectors = [
             "span.menu-item:has-text('Progreso en contenidos')",
             "text=Progreso en contenidos",
                     "a:has-text('Progreso en contenidos')"
@@ -784,6 +832,22 @@ class ReportsPage(BasePage):
                     
                     # Verificar contenido antes de screenshot
                     page_content = self.page.content()
+                    page_content_lower = page_content.lower()
+                    
+                    # Verificar que NO estamos en página de error
+                    es_pagina_error = (
+                        'página no encontrada' in page_content_lower or
+                        'page not found' in page_content_lower or
+                        '404' in page_content_lower or
+                        'not found' in page_content_lower or
+                        'error 404' in page_content_lower
+                    )
+                    
+                    if es_pagina_error:
+                        print(f"   ❌ ERROR: Página de error detectada, no se tomará screenshot")
+                        print(f"   🔄 Intentando navegar de nuevo...")
+                        raise Exception("Página de error detectada - 404")
+                    
                     tiene_tabla = self.page.locator("table, [role='table'], [class*='table'], [class*='grid']").count() > 0
                     tiene_filtros = self.page.locator("select, [class*='filter'], [class*='Filter']").count() > 0
                     tiene_contenido = len(page_content) > 5000  # Aumentado a 5000
@@ -841,7 +905,9 @@ class ReportsPage(BasePage):
             base_url = current_url.split('/reports')[0] if '/reports' in current_url else current_url.split('/login')[0] if '/login' in current_url else current_url.rsplit('/', 1)[0]
             
             # URLs posibles para el módulo de rejilla de evaluación
+            # Usar /misc/ para QA según la estructura real
             posibles_urls = [
+                f"{base_url}/misc/reportRejillaEvaluacion",
                 f"{base_url}/reportRejillaEvaluacion",
                 f"{base_url}/reports/teacher/factor/profesor/evaluation-grid",
                 f"{base_url}/reports/teacher/factor/profesor/evaluation_grid",
@@ -861,8 +927,17 @@ class ReportsPage(BasePage):
                     self.page.goto(url_intento, wait_until="domcontentloaded", timeout=15000)
                     self.page.wait_for_timeout(5000)
                     
-                    # Verificar que realmente navegamos
-                    if url_intento in self.page.url or '/evaluation' in self.page.url.lower() or '/grid' in self.page.url.lower() or '/rejilla' in self.page.url.lower():
+                    # Verificar que realmente navegamos y NO estamos en página de error
+                    page_content_check = self.page.content().lower()
+                    es_pagina_error = (
+                        'página no encontrada' in page_content_check or
+                        'page not found' in page_content_check or
+                        '404' in page_content_check or
+                        'not found' in page_content_check or
+                        'error 404' in page_content_check
+                    )
+                    
+                    if not es_pagina_error and (url_intento in self.page.url or '/evaluation' in self.page.url.lower() or '/grid' in self.page.url.lower() or '/rejilla' in self.page.url.lower()):
                         # Verificar que hay contenido del módulo
                         try:
                             tiene_tabla = self.page.locator("table, [role='table'], [class*='table'], [class*='grid']").count() > 0
@@ -873,8 +948,13 @@ class ReportsPage(BasePage):
                                 navegado = True
                                 url_final = url_intento
                                 break
+                            else:
+                                print(f"   ⚠️  URL válida pero contenido insuficiente")
                         except Exception:
                             pass
+                    elif es_pagina_error:
+                        print(f"   ❌ Página de error detectada, intentando siguiente URL...")
+                        continue
                 except Exception as e:
                     print(f"   ⚠️  Error con URL {url_intento}: {str(e)}")
                     continue
@@ -882,7 +962,7 @@ class ReportsPage(BasePage):
             if not navegado:
                 print(f"⚠️  No se pudo navegar por URL directa, intentando por menú...")
                 # Fallback: intentar por menú
-                selectors = [
+        selectors = [
             "span.menu-item:has-text('Rejilla de evaluación')",
             "text=Rejilla de evaluación",
                     "a:has-text('Rejilla de evaluación')"
@@ -985,6 +1065,22 @@ class ReportsPage(BasePage):
                     
                     # Verificar contenido antes de screenshot
                     page_content = self.page.content()
+                    page_content_lower = page_content.lower()
+                    
+                    # Verificar que NO estamos en página de error
+                    es_pagina_error = (
+                        'página no encontrada' in page_content_lower or
+                        'page not found' in page_content_lower or
+                        '404' in page_content_lower or
+                        'not found' in page_content_lower or
+                        'error 404' in page_content_lower
+                    )
+                    
+                    if es_pagina_error:
+                        print(f"   ❌ ERROR: Página de error detectada, no se tomará screenshot")
+                        print(f"   🔄 Intentando navegar de nuevo...")
+                        raise Exception("Página de error detectada - 404")
+                    
                     tiene_tabla = self.page.locator("table, [role='table'], [class*='table'], [class*='grid']").count() > 0
                     tiene_filtros = self.page.locator("select, [class*='filter'], [class*='Filter']").count() > 0
                     tiene_contenido = len(page_content) > 5000  # Aumentado a 5000
