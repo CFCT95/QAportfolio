@@ -1,0 +1,80 @@
+# Bitbucket Pipelines Configuration
+# Copia este archivo a bitbucket-pipelines.yml en la raíz del repositorio
+# y ajusta según tus necesidades
+
+image: python:3.9
+
+definitions:
+  steps:
+    - step: &test-step
+        name: Run Automated Tests
+        caches:
+          - pip
+        script:
+          # Instalar dependencias del sistema para Playwright
+          - apt-get update && apt-get install -y libnss3 libatk-bridge2.0-0 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2
+          # Instalar dependencias de Python
+          - pip install --upgrade pip
+          - pip install -r requirements.txt
+          # Instalar navegadores de Playwright
+          - playwright install chromium
+          - playwright install-deps chromium
+          # Ejecutar pruebas
+          - pytest --html=reports/report.html --self-contained-html -v
+        artifacts:
+          - reports/**
+        after-script:
+          # Mostrar resumen de pruebas
+          - echo "Tests completed. Check artifacts for detailed report."
+
+    - step: &test-step-smoke
+        name: Run Smoke Tests Only
+        caches:
+          - pip
+        script:
+          - apt-get update && apt-get install -y libnss3 libatk-bridge2.0-0 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2
+          - pip install --upgrade pip
+          - pip install -r requirements.txt
+          - playwright install chromium
+          - playwright install-deps chromium
+          - pytest -m smoke --html=reports/report.html --self-contained-html -v
+        artifacts:
+          - reports/**
+
+pipelines:
+  # Pipeline por defecto (para cualquier push)
+  default:
+    - step: *test-step
+
+  # Pipeline para rama develop
+  branches:
+    develop:
+      - step: *test-step
+    
+    # Pipeline para rama master/main (más estricto)
+    master:
+      - step: *test-step
+    main:
+      - step: *test-step
+
+  # Pipeline para Pull Requests
+  pull-requests:
+    '**':
+      - step: *test-step-smoke  # Solo smoke tests en PRs para ser más rápido
+
+  # Pipeline personalizado (opcional)
+  custom:
+    # Ejecutar todas las pruebas
+    full-test-suite:
+      - step: *test-step
+    
+    # Ejecutar solo smoke tests
+    smoke-tests:
+      - step: *test-step-smoke
+
+# Configuración opcional: Variables de entorno
+# Puedes configurar estas variables en Bitbucket > Repository Settings > Pipelines > Repository variables
+# options:
+#   docker: true
+#   max-time: 30
+
