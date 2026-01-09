@@ -138,9 +138,11 @@ class LoginPage(BasePage):
         print("="*70)
         
         # Tomar screenshot del CAPTCHA para documentación
+        # Guardar en [usuario]/sistema/ ya que aún no hay calendario activo
         try:
-            self.take_screenshot("captcha_detectado")
-            print("📸 Screenshot del CAPTCHA guardado: captcha_detectado.png")
+            self.set_screenshot_subdirs(["sistema"])
+            self.take_screenshot("02_captcha_detectado", force_sistema_dir=True)
+            print("📸 Screenshot del CAPTCHA guardado en sistema/")
         except Exception as e:
             print(f"⚠️  No se pudo tomar screenshot: {str(e)}")
         
@@ -330,15 +332,19 @@ class LoginPage(BasePage):
     def take_screenshot_with_user(self, base_name: str, username: str):
         """
         Toma un screenshot con información del usuario en el nombre
+        REGLA: Siempre guardar en [usuario]/sistema/ ya que estas capturas son antes de seleccionar calendario
         
         Args:
             base_name: Nombre base del screenshot (ej: "login")
             username: Usuario que está haciendo login
         """
-        # Limpiar username para usar en nombre de archivo
+        # Normalizar nombre con prefijo numérico y sanitizar username
         user_clean = username.replace("@", "_").replace(".", "_").replace(" ", "_")[:30]
         filename = f"{base_name}_{user_clean}"
-        return self.take_screenshot(filename)
+        
+        # Forzar guardar en carpeta sistema (no hay calendario activo aún)
+        self.set_screenshot_subdirs(["sistema"])
+        return self.take_screenshot(filename, force_sistema_dir=True)
     
     def login(self, username: str, password: str, login_url: str = None, handle_captcha: bool = True, take_screenshot_on_login: bool = True):
         """
@@ -379,8 +385,10 @@ class LoginPage(BasePage):
         # Verificar si hay CAPTCHA (solo para documentar, NO bloquear)
         if handle_captcha and self.is_captcha_present():
             print("\n⚠️  CAPTCHA detectado en la página")
-            self.take_screenshot_with_user("captcha_detectado", username)
-            print("📸 Screenshot del CAPTCHA guardado")
+            # Guardar CAPTCHA en carpeta sistema
+            self.set_screenshot_subdirs(["sistema"])
+            self.take_screenshot(f"02_captcha_detectado_{username.replace('.', '_')}", force_sistema_dir=True)
+            print("📸 Screenshot del CAPTCHA guardado en sistema/")
             
             # ESTRATEGIA PROFESIONAL: Intentar resolver CAPTCHA automáticamente
             print("💡 Estrategia: Intentando resolver CAPTCHA automáticamente...")

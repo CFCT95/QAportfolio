@@ -21,6 +21,28 @@ class BasePage:
         """
         self.page = page
         self.timeout = TIMEOUT
+        self._screenshot_dir = SCREENSHOTS_DIR  # Directorio por defecto
+        self._screenshot_subdirs = []  # Subdirectorios (ej: [usuario, calendario])
+    
+    def set_screenshot_dir(self, directory: str):
+        """
+        Establece el directorio personalizado para screenshots
+        
+        Args:
+            directory: Ruta del directorio para screenshots
+        """
+        self._screenshot_dir = directory
+        os.makedirs(directory, exist_ok=True)
+    
+    def set_screenshot_subdirs(self, subdirs: list):
+        """
+        Establece subdirectorios para organizar screenshots jerárquicamente
+        Ejemplo: [usuario, calendario] -> reports/screenshots/usuario/calendario/
+        
+        Args:
+            subdirs: Lista de nombres de subdirectorios
+        """
+        self._screenshot_subdirs = subdirs if isinstance(subdirs, list) else []
     
     def _wait_for_page_load(self, timeout_networkidle: int = 15000, timeout_load: int = 10000, timeout_dom: int = 5000):
         """
@@ -165,21 +187,57 @@ class BasePage:
         timeout = timeout or self.timeout
         self.page.select_option(selector, value, timeout=timeout)
     
-    def take_screenshot(self, filename: str):
+    def take_screenshot(self, filename: str, force_sistema_dir: bool = False):
         """
         Toma un screenshot con nombre corto y claro
+        Soporta estructura jerárquica estricta: [prueba]/screenshots/[usuario]/[calendario]/[modulo].png
+        
+        REGLA DE ORO: 
+        - Si hay calendario activo: [usuario]/[calendario]/[modulo].png
+        - Si NO hay calendario activo: [usuario]/sistema/[tipo].png
+        - NUNCA en la raíz de screenshots
         
         Args:
             filename: Nombre del archivo (sin extensión .png, se agrega automáticamente)
                      Se limita a 50 caracteres para mantener nombres cortos
+            force_sistema_dir: Si True, fuerza guardar en [usuario]/sistema/ (para CAPTCHA, debug, etc.)
         
         Returns:
             Ruta del screenshot o None si falla
         """
         try:
-            # Asegurar que el directorio existe
-            os.makedirs(SCREENSHOTS_DIR, exist_ok=True)
-            print(f"📁 Directorio de screenshots: {SCREENSHOTS_DIR}")
+            # Usar directorio personalizado si está configurado
+            screenshot_dir = getattr(self, '_screenshot_dir', SCREENSHOTS_DIR)
+            
+            # Agregar subdirectorios si están configurados (estructura: [usuario]/[calendario])
+            subdirs = getattr(self, '_screenshot_subdirs', [])
+            
+            # REGLA DE ORO: Si no hay calendario activo o se fuerza sistema, usar carpeta "sistema"
+            if force_sistema_dir or not subdirs:
+                # Si no hay subdirectorios (no hay calendario activo), usar carpeta "sistema"
+                # Esto es para capturas especiales: CAPTCHA, debug, login, etc.
+                subdirs = ["sistema"]
+            
+            if subdirs:
+                # Sanitizar nombres de subdirectorios
+                sanitized_subdirs = []
+                for subdir in subdirs:
+                    if subdir:
+                        # Limpiar y sanitizar nombre de carpeta
+                        import re
+                        clean_subdir = re.sub(r'[^\w\s-]', '', str(subdir))  # Solo alfanuméricos, espacios y guiones
+                        clean_subdir = clean_subdir.replace(" ", "_").replace("/", "_").replace("\\", "_")
+                        clean_subdir = clean_subdir[:50]  # Limitar longitud
+                        if clean_subdir:  # Solo agregar si no está vacío
+                            sanitized_subdirs.append(clean_subdir)
+                
+                # Construir ruta completa con subdirectorios
+                for subdir in sanitized_subdirs:
+                    screenshot_dir = os.path.join(screenshot_dir, subdir)
+            
+            # Asegurar que el directorio existe (crear todas las carpetas necesarias)
+            os.makedirs(screenshot_dir, exist_ok=True)
+            print(f"📁 Directorio de screenshots: {screenshot_dir}")
             
             # Limpiar y limitar nombre del archivo
             filename_clean = filename.replace(" ", "_").replace("/", "_").replace("\\", "_")
@@ -190,7 +248,7 @@ class BasePage:
             if not filename_clean.endswith('.png'):
                 filename_clean = f"{filename_clean}.png"
             
-            screenshot_path = os.path.join(SCREENSHOTS_DIR, filename_clean)
+            screenshot_path = os.path.join(screenshot_dir, filename_clean)
             print(f"📸 Intentando tomar screenshot: {screenshot_path}")
             
             # Verificar que la página no esté cerrada

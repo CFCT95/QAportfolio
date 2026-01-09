@@ -6,6 +6,7 @@ from playwright.sync_api import Page
 from pages.base_page import BasePage
 from config.settings import BASE_URL, PLATFORM_URL, REPORTS_PATH, REPORTS_URLS, CALENDARS, SCREENSHOT_WAIT, LONG_WAIT, MEDIUM_WAIT
 from utils.helpers import wait_for_network_idle
+from utils.calendar_helper import get_available_calendars, select_calendar, validate_calendar_change, sanitize_calendar_name
 
 
 class ReportsPage(BasePage):
@@ -588,9 +589,21 @@ class ReportsPage(BasePage):
                         except Exception:
                             continue
                     
-                    # Esperar adicional para contenido dinámico y Power BI
-                    print(f"   ⏳ Esperando contenido dinámico y Power BI (20 segundos)...")
-                    self.page.wait_for_timeout(20000)  # 20 segundos para Power BI y contenido dinámico
+                    # Esperar adicional para contenido dinámico y Power BI (dinámico basado en iframes)
+                    try:
+                        frames_count = len(self.page.frames)
+                        if frames_count > 1:
+                            # Si hay iframes (Power BI), esperar más tiempo
+                            wait_time = 10000  # 10 segundos para Power BI
+                            print(f"   ⏳ Esperando contenido dinámico y Power BI ({wait_time/1000}s - {frames_count} frames detectados)...")
+                        else:
+                            # Si no hay iframes, esperar menos tiempo
+                            wait_time = 3000  # 3 segundos
+                            print(f"   ⏳ Esperando contenido dinámico ({wait_time/1000}s)...")
+                        self.page.wait_for_timeout(wait_time)
+                    except Exception:
+                        # Fallback: espera mínima
+                        self.page.wait_for_timeout(5000)
                     
                     # Hacer scroll nuevamente para asegurar que todo está visible
                     try:
@@ -819,9 +832,21 @@ class ReportsPage(BasePage):
                         except Exception:
                             continue
                     
-                    # Esperar adicional para contenido dinámico y Power BI
-                    print(f"   ⏳ Esperando contenido dinámico y Power BI (20 segundos)...")
-                    self.page.wait_for_timeout(20000)  # 20 segundos para Power BI y contenido dinámico
+                    # Esperar adicional para contenido dinámico y Power BI (dinámico basado en iframes)
+                    try:
+                        frames_count = len(self.page.frames)
+                        if frames_count > 1:
+                            # Si hay iframes (Power BI), esperar más tiempo
+                            wait_time = 10000  # 10 segundos para Power BI
+                            print(f"   ⏳ Esperando contenido dinámico y Power BI ({wait_time/1000}s - {frames_count} frames detectados)...")
+                        else:
+                            # Si no hay iframes, esperar menos tiempo
+                            wait_time = 3000  # 3 segundos
+                            print(f"   ⏳ Esperando contenido dinámico ({wait_time/1000}s)...")
+                        self.page.wait_for_timeout(wait_time)
+                    except Exception:
+                        # Fallback: espera mínima
+                        self.page.wait_for_timeout(5000)
                     
                     # Hacer scroll nuevamente para asegurar que todo está visible
                     try:
@@ -1052,9 +1077,21 @@ class ReportsPage(BasePage):
                         except Exception:
                             continue
                     
-                    # Esperar adicional para contenido dinámico y Power BI
-                    print(f"   ⏳ Esperando contenido dinámico y Power BI (20 segundos)...")
-                    self.page.wait_for_timeout(20000)  # 20 segundos para Power BI y contenido dinámico
+                    # Esperar adicional para contenido dinámico y Power BI (dinámico basado en iframes)
+                    try:
+                        frames_count = len(self.page.frames)
+                        if frames_count > 1:
+                            # Si hay iframes (Power BI), esperar más tiempo
+                            wait_time = 10000  # 10 segundos para Power BI
+                            print(f"   ⏳ Esperando contenido dinámico y Power BI ({wait_time/1000}s - {frames_count} frames detectados)...")
+                        else:
+                            # Si no hay iframes, esperar menos tiempo
+                            wait_time = 3000  # 3 segundos
+                            print(f"   ⏳ Esperando contenido dinámico ({wait_time/1000}s)...")
+                        self.page.wait_for_timeout(wait_time)
+                    except Exception:
+                        # Fallback: espera mínima
+                        self.page.wait_for_timeout(5000)
                     
                     # Hacer scroll nuevamente para asegurar que todo está visible
                     try:
@@ -1222,49 +1259,42 @@ class ReportsPage(BasePage):
         # Esperar a que aparezcan elementos de reporte
         self.wait_for_element(self.REPORT_CONTENT, timeout=timeout)
     
+    def get_all_calendars(self) -> list:
+        """
+        Obtiene todos los calendarios disponibles para el usuario actual
+        
+        Returns:
+            Lista de diccionarios con información de calendarios:
+            [
+                {"value": "2024_B", "label": "2024 Calendario B", "sanitized": "2024_Calendario_B"},
+                ...
+            ]
+        """
+        return get_available_calendars(self.page)
+    
     def select_calendar(self, calendar: str):
         """
         Selecciona un calendario del dropdown
         
         Args:
-            calendar: Calendario a seleccionar ("2025_A" o "2025_B")
+            calendar: Calendario a seleccionar (puede ser "2025_A", "2025_B" o el texto completo "2025 Calendario A")
         """
-        calendar_text = CALENDARS.get(calendar)
-        if not calendar_text:
-            raise ValueError(f"Calendario '{calendar}' no es válido. Opciones: {list(CALENDARS.keys())}")
+        # Si es una clave de CALENDARS, obtener el texto
+        calendar_text = CALENDARS.get(calendar, calendar)
         
-        # Buscar el dropdown de calendario
-        selectors = [
-            "select:has(option:has-text('2025'))",
-            "select:has(option:has-text('Calendario'))",
-            "[class*='calendar']",
-            "[data-testid*='calendar']"
-        ]
+        # Intentar seleccionar el calendario
+        success = select_calendar(self.page, calendar_text)
         
-        for selector in selectors:
-            try:
-                dropdown = self.page.locator(selector).first
-                if dropdown.is_visible(timeout=5000):
-                    dropdown.select_option(label=calendar_text)
-                    wait_for_network_idle(self.page, timeout=10000)
-                    return
-            except Exception:
-                continue
+        if not success:
+            raise Exception(f"No se pudo seleccionar el calendario '{calendar_text}'")
         
-        # Si no encontramos el dropdown, intentar buscar por texto
-        try:
-            calendar_label = self.page.locator("text=Calendario").first
-            if calendar_label.is_visible(timeout=5000):
-                # Buscar el select cercano al label
-                dropdown = calendar_label.locator("..").locator("select").first
-                if dropdown.is_visible(timeout=2000):
-                    dropdown.select_option(label=calendar_text)
-                    wait_for_network_idle(self.page, timeout=10000)
-                    return
-        except Exception:
-            pass
+        # Validar que el cambio se aplicó
+        if not validate_calendar_change(self.page, calendar_text):
+            print(f"⚠️  Advertencia: No se pudo validar el cambio de calendario a '{calendar_text}'")
         
-        raise Exception(f"No se pudo encontrar el dropdown de calendario para seleccionar '{calendar_text}'")
+        # Esperar a que la página se actualice completamente
+        wait_for_network_idle(self.page, timeout=15000)
+        self.page.wait_for_timeout(3000)  # Espera adicional para cambios visuales
     
     def navigate_to_report(self, report_name: str, base_url: str = None, take_screenshot: bool = True):
         """
