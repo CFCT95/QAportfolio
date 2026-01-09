@@ -1,0 +1,51 @@
+# Git
+.git
+.gitignore
+
+# Python
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.Python
+venv/
+env/
+ENV/
+.venv
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Reports (se generan en runtime)
+reports/screenshots/*
+!reports/screenshots/.gitkeep
+reports/*.html
+!reports/.gitkeep
+
+# Logs
+logs/*
+*.log
+
+# Environment
+.env
+.env.local
+
+# Documentation
+CONFLUENCE/
+*.md
+!README.md
+
+# Assets (opcional, si son muy grandes)
+assets/images/*
+
+# Tests antiguos (si existen)
+tests/test_*.py.bak
+

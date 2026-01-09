@@ -1,0 +1,53 @@
+{
+  "family": "qa-automation-fargate",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "1024",
+  "memory": "2048",
+  "executionRoleArn": "arn:aws:iam::YOUR_ACCOUNT_ID:role/ecsTaskExecutionRole",
+  "taskRoleArn": "arn:aws:iam::YOUR_ACCOUNT_ID:role/ecsTaskRole",
+  "containerDefinitions": [
+    {
+      "name": "qa-automation-container",
+      "image": "YOUR_ECR_REPO_URI:latest",
+      "essential": true,
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/qa-automation",
+          "awslogs-region": "us-east-1",
+          "awslogs-stream-prefix": "ecs"
+        }
+      },
+      "environment": [
+        {
+          "name": "ENVIRONMENT",
+          "value": "qa"
+        },
+        {
+          "name": "HEADLESS",
+          "value": "True"
+        },
+        {
+          "name": "PYTHONUNBUFFERED",
+          "value": "1"
+        }
+      ],
+      "secrets": [
+        {
+          "name": "QA_USER_CRISTIAN_PLATFORM",
+          "valueFrom": "arn:aws:secretsmanager:us-east-1:YOUR_ACCOUNT_ID:secret:qa-automation/users:QA_USER_CRISTIAN_PLATFORM::"
+        },
+        {
+          "name": "QA_PASS_CRISTIAN_PLATFORM",
+          "valueFrom": "arn:aws:secretsmanager:us-east-1:YOUR_ACCOUNT_ID:secret:qa-automation/users:QA_PASS_CRISTIAN_PLATFORM::"
+        }
+      ],
+      "command": [
+        "all",
+        "qa"
+      ]
+    }
+  ]
+}
+
