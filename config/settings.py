@@ -11,6 +11,10 @@ load_dotenv()
 # Se puede sobrescribir con variable de entorno RELEASE_NAME
 RELEASE_NAME = os.getenv("RELEASE_NAME", "Release_11_Diciembre_2025")
 
+# Nombre de la ejecución (para organizar evidencias por ejecución)
+# Se puede sobrescribir con variable de entorno EJECUCION_NAME
+EJECUCION_NAME = os.getenv("EJECUCION_NAME", "prueba#1")
+
 # URLs de la plataforma
 BASE_URL = os.getenv("BASE_URL", "https://pru-platform.edu21-improve.com")
 LOGIN_URL = f"{BASE_URL}/login"
@@ -191,11 +195,22 @@ CALENDARS = {
 
 # Configuración de reportes
 REPORTS_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "reports")
-SCREENSHOTS_DIR = os.path.join(REPORTS_DIR, "screenshots")
 
-# Crear directorios si no existen
-os.makedirs(REPORTS_DIR, exist_ok=True)
+# Directorio base para ejecuciones
+EJECUCIONES_DIR = os.path.join(REPORTS_DIR, "ejecuciones")
+os.makedirs(EJECUCIONES_DIR, exist_ok=True)
+
+# Directorio para la ejecución actual (prueba#1 por defecto)
+EJECUCION_NAME = os.getenv("EJECUCION_NAME", "prueba#1")
+EJECUCION_ACTUAL_DIR = os.path.join(EJECUCIONES_DIR, EJECUCION_NAME)
+os.makedirs(EJECUCION_ACTUAL_DIR, exist_ok=True)
+
+# Directorio de screenshots dentro de la ejecución actual
+SCREENSHOTS_DIR = os.path.join(EJECUCION_ACTUAL_DIR, "screenshots")
 os.makedirs(SCREENSHOTS_DIR, exist_ok=True)
+
+# Crear directorios base si no existen
+os.makedirs(REPORTS_DIR, exist_ok=True)
 
 # Configuración de S3 (opcional)
 S3_BUCKET_NAME = os.getenv("S3_BUCKET_NAME", "")
