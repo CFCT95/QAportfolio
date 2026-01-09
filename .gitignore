@@ -19,11 +19,15 @@ wheels/
 *.egg-info/
 .installed.cfg
 *.egg
+*.pyc
+*.pyo
+*.pyd
 
 # Virtual Environment
 venv/
 ENV/
 env/
+.venv/
 
 # IDE
 .vscode/
@@ -31,29 +35,98 @@ env/
 *.swp
 *.swo
 *~
+.project
+.pydevproject
+.settings/
 
 # Playwright
 playwright-report/
 test-results/
+.playwright/
+
+# Pytest
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.hypothesis/
 
 # Reports y screenshots (NO subir a git)
 reports/*.html
 reports/screenshots/
+reports/ejecuciones/
 *.png
 *.jpg
 *.jpeg
+*.gif
 QUICK_*/
 IMPR_*/
 !reports/.gitkeep
+!reports/screenshots/.gitkeep
 
 # Environment variables
 .env
 .env.local
+.env.*.local
+*.env
 
 # OS
 .DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
 Thumbs.db
+desktop.ini
 
 # Logs
 *.log
+logs/
+*.log.*
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+*~
+.cache/
+temp_*/
+temp_screenshots_*/
+
+# AWS
+.aws/
+
+# Secrets
+secrets.json
+*.pem
+*.key
+!*.pub
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# pyenv
+.python-version
+
+# Celery
+celerybeat-schedule
+celerybeat.pid
+
+# Django (preparación futura)
+*.pot
+*.mo
+local_settings.py
+db.sqlite3
+db.sqlite3-journal
+/media
+/staticfiles
+/static
 
