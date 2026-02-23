@@ -193,28 +193,15 @@ Este documento describe la arquitectura propuesta para desplegar el sistema de a
 
 ## 📝 Scripts de Ejecución
 
-### **Estructura de Scripts:**
+### **Estructura de Scripts (primera entrega IMPR-1057):**
 
 ```
 scripts/
-├── ejecutar_platform_usuario.sh      # Platform - usuario específico
-├── ejecutar_backoffice_usuario.sh    # Backoffice - usuario específico
-├── ejecutar_todos_usuarios.sh         # Todas las pruebas
-└── docker-entrypoint.sh               # Entrypoint del contenedor
+├── ejecutar_IMPR-1057.sh   # Tests docente (Reporte Académico y Rejillas)
+└── setup_session.py        # Genera auth.json para headless
 ```
 
-### **Comandos Disponibles:**
-
-```bash
-# Ejecutar Platform para un usuario
-docker-entrypoint.sh platform cristian qa
-
-# Ejecutar Backoffice para un usuario
-docker-entrypoint.sh backoffice cristian qa
-
-# Ejecutar todas las pruebas
-docker-entrypoint.sh all qa
-```
+El contenedor ejecuta `./scripts/ejecutar_IMPR-1057.sh` como entrypoint.
 
 ---
 

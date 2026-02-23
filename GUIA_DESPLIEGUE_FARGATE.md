@@ -121,10 +121,8 @@ git push origin main
 ```
 improve-automation/
 ├── scripts/
-│   ├── ejecutar_platform_usuario.sh      # Platform - usuario específico
-│   ├── ejecutar_backoffice_usuario.sh    # Backoffice - usuario específico
-│   ├── ejecutar_todos_usuarios.sh         # Todas las pruebas
-│   └── docker-entrypoint.sh               # Entrypoint del contenedor
+│   ├── ejecutar_IMPR-1057.sh   # Tests primera entrega (docente)
+│   └── setup_session.py        # Genera sesión para headless
 ├── aws/
 │   ├── ecs-task-definition.json          # Task Definition para ECS
 │   └── setup-fargate.sh                   # Script de setup inicial

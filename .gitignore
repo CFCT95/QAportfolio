@@ -55,6 +55,7 @@ htmlcov/
 reports/*.html
 reports/screenshots/
 reports/ejecuciones/
+evidencias/
 *.png
 *.jpg
 *.jpeg
@@ -63,6 +64,12 @@ QUICK_*/
 IMPR_*/
 !reports/.gitkeep
 !reports/screenshots/.gitkeep
+
+# Entregas y artefactos locales (no subir)
+*.zip
+entrega*.zip
+auth.json
+user-agent.txt
 
 # Environment variables
 .env
