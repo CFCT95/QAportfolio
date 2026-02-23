@@ -340,9 +340,14 @@ def setup_test_environment(page: Page, request):
         pass
 
 
+# Flag para título del reporte IMPR-1057 (se usa en pytest_html_report_title)
+_impr_1057_report_title = False
+
+
 @pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(config, items):
     """Si se ejecuta algún test con marker impr_1057, reporte HTML a evidencias/reporte_IMPR-1057.html"""
+    global _impr_1057_report_title
     if not items:
         return
     has_impr1057 = any(item.get_closest_marker("impr_1057") for item in items)
@@ -350,8 +355,10 @@ def pytest_collection_modifyitems(config, items):
         from config.settings import EVIDENCIAS_DIR
         config.option.htmlpath = os.path.join(EVIDENCIAS_DIR, "reporte_IMPR-1057.html")
         config._impr_1057_run = True  # Para S3 al finalizar
+        _impr_1057_report_title = True
     else:
         config._impr_1057_run = False
+        _impr_1057_report_title = False
 
 
 def get_short_test_name(item) -> str:
@@ -527,8 +534,11 @@ def pytest_runtest_makereport(item, call):
 
 @pytest.hookimpl(trylast=True)
 def pytest_html_report_title(report):
-    """Personalizar el título del reporte HTML"""
-    report.title = f"iM-PROVE - Reporte de Pruebas Automatizadas - {RELEASE_NAME}"
+    """Personalizar el título del reporte HTML (IMPR-1057 usa el nombre del ticket)."""
+    if _impr_1057_report_title:
+        report.title = "IMPR-1057"
+    else:
+        report.title = f"iM-PROVE - Reporte de Pruebas Automatizadas - {RELEASE_NAME}"
 
 
 @pytest.hookimpl(trylast=True)
@@ -1278,8 +1288,11 @@ def pytest_html_results_summary(prefix, summary, postfix):
         # Si no hay logo, usar texto estilizado
         prefix.append('  <div style="font-size: 48px; font-weight: 700; margin-bottom: 10px;">iM-PROVE</div>')
     
-    prefix.extend([
-        f'  <h1>Reporte de Pruebas Automatizadas</h1>',
-        f'  <p>{RELEASE_NAME}</p>',
-        '</div>'
-    ])
+    if getattr(session.config, "_impr_1057_run", False):
+        prefix.extend(['  <h1>IMPR-1057</h1>', '</div>'])
+    else:
+        prefix.extend([
+            f'  <h1>Reporte de Pruebas Automatizadas</h1>',
+            f'  <p>{RELEASE_NAME}</p>',
+            '</div>'
+        ])
