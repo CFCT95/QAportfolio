@@ -7,7 +7,7 @@ import os
 from playwright.sync_api import Page
 from pages.login_page import LoginPage
 from pages.reports_page import ReportsPage
-from config.settings import SCREENSHOTS_DIR
+from config.settings import SCREENSHOTS_DIR, get_screenshot_folder_name
 
 
 @pytest.mark.smoke
@@ -40,13 +40,13 @@ class TestUsuariosModulosCompleto:
         platform_url = env_urls["platform_url"]
         platform_login_url = env_urls["platform_login_url"]
         
-        # Crear carpeta para screenshots de este usuario
-        usuario_clean = user_key.replace("_", "_")
-        screenshots_user_dir = os.path.join(SCREENSHOTS_DIR, usuario_clean)
+        # Crear carpeta para screenshots (profesor, rector, coordinador)
+        folder_name = get_screenshot_folder_name(user_key) or user_key
+        screenshots_user_dir = os.path.join(SCREENSHOTS_DIR, folder_name)
         os.makedirs(screenshots_user_dir, exist_ok=True)
         
         print(f"\n{'='*70}")
-        print(f"🔍 PRUEBA: Usuario {user_key} - Navegación por Módulos")
+        print(f"🔍 PRUEBA: Usuario {user_key} (carpeta '{folder_name}') - Navegación por Módulos")
         print(f"{'='*70}")
         print(f"   Usuario: {user['username']}")
         print(f"   Carpeta de screenshots: {screenshots_user_dir}")
@@ -60,7 +60,7 @@ class TestUsuariosModulosCompleto:
         # Paso 2: Login
         print(f"\n📝 Paso 2: Realizando login...")
         try:
-            login_page.login(user["username"], user["password"], login_url=platform_login_url)
+            login_page.login(user["username"], user["password"], login_url=platform_login_url, user_key=user_key)
             
             # Esperar a que la aplicación cargue
             try:

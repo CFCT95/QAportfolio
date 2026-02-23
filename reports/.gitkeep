@@ -1,2 +1,2 @@
-# Este archivo mantiene la carpeta reports en el repositorio
-
+# Mantener carpeta para reportes HTML generados por ejecutar_qa.sh, ejecutar_usuarios_modulos.sh, etc.
+# Contenido (reportes/*.html, screenshots/) está en .gitignore.

@@ -1,11 +1,18 @@
 """
 Helper para manejo de calendarios en la plataforma
-Permite obtener todos los calendarios disponibles y navegar por ellos
+Permite obtener todos los calendarios disponibles y navegar por ellos.
+Soporta tanto <select> nativo como dropdown custom (div/button + lista de opciones).
 """
-from playwright.sync_api import Page
-from typing import List, Dict
+import os
 import re
+from typing import List, Dict, Optional
+from playwright.sync_api import Page
+
+from config.settings import SCREENSHOTS_DIR
 from utils.helpers import wait_for_network_idle
+
+# Patrón para identificar opciones de calendario (ej: "2025 Calendario B", "2024 Calendario B")
+_CALENDAR_OPTION_PATTERN = re.compile(r"20\d{2}\s+Calendario\s+\w+", re.IGNORECASE)
 
 
 def sanitize_calendar_name(calendar_name: str) -> str:
@@ -28,40 +35,191 @@ def sanitize_calendar_name(calendar_name: str) -> str:
     return sanitized
 
 
+def _get_calendars_custom_dropdown(page: Page, timeout: int = 10000) -> List[Dict[str, str]]:
+    """
+    Obtiene calendarios desde un dropdown custom (no <select>):
+    localiza el trigger que muestra el valor actual, abre la lista y recoge las opciones visibles.
+    """
+    calendars: List[Dict[str, str]] = []
+    trigger = None
+
+    # 1) Buscar trigger: combobox, o elemento con texto tipo "2025 Calendario B"
+    trigger_selectors = [
+        "[role='combobox']",
+        "button:has-text('Calendario')",
+        "[class*='select']:has-text('Calendario')",
+        "[class*='dropdown']:has-text('Calendario')",
+    ]
+    for sel in trigger_selectors:
+        try:
+            loc = page.locator(sel).first
+            if loc.is_visible(timeout=2000):
+                trigger = loc
+                break
+        except Exception:
+            continue
+
+    # 2) Si no hay combobox/button, buscar cualquier elemento clickable con texto de calendario
+    if trigger is None:
+        try:
+            # Elemento que contenga "20XX Calendario X"
+            for year in ["2025", "2024", "2026"]:
+                candidate = page.locator(f"text={year} Calendario").first
+                if candidate.is_visible(timeout=1500):
+                    # Asegurar que sea el contenedor clickable (no un hijo interno)
+                    parent = candidate.locator("xpath=ancestor::button | ancestor::*[@role='combobox'] | ancestor::*[contains(@class,'select') or contains(@class,'dropdown')]").first
+                    if parent.count() > 0 and parent.is_visible(timeout=1000):
+                        trigger = parent
+                    else:
+                        trigger = candidate
+                    break
+        except Exception:
+            pass
+
+    if trigger is None:
+        return calendars
+
+    try:
+        trigger.click()
+        page.wait_for_timeout(500)
+    except Exception as e:
+        print(f"   ⚠️  No se pudo abrir dropdown custom: {e}")
+        return calendars
+
+    # 3) Recoger opciones: [role='option'], li, o divs con texto de calendario
+    option_texts: List[str] = []
+    option_selectors = [
+        "[role='option']",
+        "[role='listbox'] [role='option']",
+        "[role='listbox'] li",
+        "[class*='menu'] li",
+        "[class*='dropdown'] li",
+        "li:has-text('Calendario')",
+        "div[class*='option']:has-text('Calendario')",
+    ]
+    for sel in option_selectors:
+        try:
+            opts = page.locator(sel).all()
+            for opt in opts:
+                if not opt.is_visible(timeout=500):
+                    continue
+                text = opt.inner_text().strip()
+                if _CALENDAR_OPTION_PATTERN.search(text) or ("Calendario" in text and re.search(r"20\d{2}", text)):
+                    if text and text not in option_texts:
+                        option_texts.append(text)
+            if option_texts:
+                break
+        except Exception:
+            continue
+
+    # Cerrar dropdown
+    try:
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(200)
+    except Exception:
+        pass
+
+    for label in option_texts:
+        sanitized = sanitize_calendar_name(label)
+        calendars.append({"value": sanitized, "label": label, "sanitized": sanitized})
+        print(f"   📅 Calendario (dropdown custom): {label} ({sanitized})")
+
+    return calendars
+
+
+def _select_calendar_custom_dropdown(page: Page, calendar_label: str, timeout: int = 15000) -> bool:
+    """Selecciona un calendario en un dropdown custom: abre el trigger y hace click en la opción con ese texto."""
+    trigger = None
+    for sel in ["[role='combobox']", "button:has-text('Calendario')", "[class*='select']:has-text('Calendario')"]:
+        try:
+            loc = page.locator(sel).first
+            if loc.is_visible(timeout=2000):
+                trigger = loc
+                break
+        except Exception:
+            continue
+    if trigger is None:
+        try:
+            for year in ["2025", "2024", "2026"]:
+                candidate = page.locator(f"text={year} Calendario").first
+                if candidate.is_visible(timeout=1500):
+                    parent = candidate.locator("xpath=ancestor::button | ancestor::*[@role='combobox'] | ancestor::*[contains(@class,'select') or contains(@class,'dropdown')]").first
+                    if parent.count() > 0 and parent.is_visible(timeout=1000):
+                        trigger = parent
+                    else:
+                        trigger = candidate
+                    break
+        except Exception:
+            pass
+    if trigger is None:
+        return False
+    try:
+        trigger.click()
+        page.wait_for_timeout(600)
+    except Exception:
+        return False
+    # Click en la opción que coincida con calendar_label
+    try:
+        option = page.get_by_role("option").filter(has_text=calendar_label).first
+        if option.is_visible(timeout=3000):
+            option.click()
+        else:
+            option = page.locator(f"text={calendar_label}").first
+            if option.is_visible(timeout=2000):
+                option.click()
+            else:
+                return False
+    except Exception:
+        try:
+            page.locator(f"text={calendar_label}").first.click()
+        except Exception:
+            return False
+    try:
+        wait_for_network_idle(page, timeout=10000)
+    except Exception:
+        page.wait_for_timeout(3000)
+    page.wait_for_timeout(2000)
+    return True
+
+
 def get_available_calendars(page: Page, timeout: int = 10000) -> List[Dict[str, str]]:
     """
-    Obtiene todos los calendarios disponibles en el dropdown
-    
-    Args:
-        page: Objeto page de Playwright
-        timeout: Timeout para buscar el dropdown
-    
-    Returns:
-        Lista de diccionarios con información de calendarios:
-        [
-            {"value": "2024_B", "label": "2024 Calendario B", "sanitized": "2024_Calendario_B"},
-            ...
-        ]
+    Obtiene todos los calendarios disponibles en el dropdown.
+    Prioridad: primero dropdown custom (clic + leer li/div), sin JS pesado que cause timeout.
     """
+    # 1) Intentar primero dropdown custom: clic para desplegar y leer opciones del DOM (rápido, sin timeout de JS)
+    calendars = _get_calendars_custom_dropdown(page, timeout=min(8000, timeout))
+    if calendars:
+        return calendars
+
     calendars = []
-    
-    # Selectores expandidos para encontrar el dropdown de calendario
+    # 2) Fallback: buscar <select> nativo y leer opciones solo con locators (sin page.evaluate para evitar timeout)
+    # Si la UI tiene id o data-testid conocido, añadirlo como primera línea.
     calendar_selectors = [
+        # Estables (inspeccionar la UI y descomentar o añadir el exacto)
+        "#calendar-select",
+        "#calendario",
+        "select#calendar",
+        "[data-testid='calendar-dropdown']",
+        "[data-testid='calendar-select']",
+        "[data-testid*='calendar'] select",
+        "[data-testid*='Calendar'] select",
+        "select[id*='calendar']",
+        "select[id*='calendario']",
+        "select[name='calendario']",
+        "select[name='calendar']",
+        # Por contenido de opciones
         "select:has(option:has-text('Calendario'))",
         "select:has(option:has-text('2024'))",
         "select:has(option:has-text('2025'))",
         "select:has(option:has-text('calendario'))",
         "[class*='calendar'] select",
         "[class*='Calendar'] select",
-        "[data-testid*='calendar'] select",
-        "[data-testid*='Calendar'] select",
         "select[name*='calendario']",
         "select[name*='calendar']",
         "select[name*='periodo']",
         "select[name*='period']",
-        "select[id*='calendario']",
-        "select[id*='calendar']",
-        # Selectores más genéricos
+        # Genéricos
         "select",
     ]
     
@@ -115,12 +273,14 @@ def get_available_calendars(page: Page, timeout: int = 10000) -> List[Dict[str, 
             pass
     
     if dropdown is None:
+        print("   💡 No se encontró <select> nativo, intentando dropdown custom...")
+        calendars = _get_calendars_custom_dropdown(page, timeout)
+        if calendars:
+            return calendars
         print("⚠️  No se encontró el dropdown de calendario")
         print("   💡 Intentando tomar screenshot de debug...")
         try:
-            # Tomar screenshot para debug
-            import os
-            debug_dir = os.path.join("reports", "ejecuciones", os.getenv("EJECUCION_NAME", "prueba#1"), "screenshots")
+            debug_dir = os.path.join(SCREENSHOTS_DIR, "sistema")
             os.makedirs(debug_dir, exist_ok=True)
             debug_path = os.path.join(debug_dir, "debug_calendario_no_encontrado.png")
             page.screenshot(path=debug_path, full_page=True)
@@ -130,52 +290,20 @@ def get_available_calendars(page: Page, timeout: int = 10000) -> List[Dict[str, 
         return calendars
     
     try:
-        # Obtener el elemento select real usando JavaScript
-        # Esto es más robusto porque accede directamente al DOM sin depender de selectores
+        # Leer opciones solo con locators (evitar JS evaluate que provoca timeout 30s con <select> oculto)
+        options_data = []
         try:
-            # Obtener todas las opciones usando JavaScript directamente del elemento
-            select_element = dropdown.evaluate_handle("""
-                (el) => {
-                    if (el.tagName === 'SELECT') return el;
-                    const select = el.querySelector('select');
-                    return select || el;
-                }
-            """)
-            
-            if select_element:
-                # Obtener todas las opciones del select usando JavaScript
-                options_data = page.evaluate("""
-                    (select) => {
-                        if (!select || !select.options) return [];
-                        const options = Array.from(select.options);
-                        return options.map((opt, idx) => ({
-                            value: opt.value || '',
-                            text: (opt.text || opt.innerText || '').trim(),
-                            index: idx
-                        }));
-                    }
-                """, select_element)
-            else:
-                options_data = []
-        except Exception as e:
-            print(f"   ⚠️  Error al obtener opciones con JavaScript: {str(e)}, usando método tradicional")
-            options_data = []
-        
-        # Si JavaScript no funcionó, usar el método tradicional con locator
-        if not options_data:
-            try:
-                options = dropdown.locator("option").all()
-                options_data = []
-                for i, option in enumerate(options):
-                    try:
-                        value = option.get_attribute("value") or ""
-                        label = option.inner_text().strip()
-                        if label:  # Solo agregar si tiene texto
-                            options_data.append({"value": value, "text": label, "index": i})
-                    except Exception:
-                        continue
-            except Exception:
-                options_data = []
+            options = dropdown.locator("option").all()
+            for i, option in enumerate(options):
+                try:
+                    value = option.get_attribute("value") or ""
+                    label = option.inner_text().strip()
+                    if label:
+                        options_data.append({"value": value, "text": label, "index": i})
+                except Exception:
+                    continue
+        except Exception:
+            pass
         
         # Procesar todas las opciones encontradas
         for opt_data in options_data:
@@ -204,33 +332,14 @@ def get_available_calendars(page: Page, timeout: int = 10000) -> List[Dict[str, 
             except Exception as e:
                 continue
         
-        # Si no encontramos calendarios pero hay opciones, intentar método alternativo
-        if not calendars and options_data:
-            print("   ⚠️  No se encontraron calendarios válidos, intentando método alternativo...")
-            # Intentar obtener opciones directamente del select usando JavaScript
-            try:
-                select_element = dropdown.evaluate_handle("el => el.tagName === 'SELECT' ? el : el.querySelector('select')")
-                if select_element:
-                    all_options = page.evaluate("""
-                        (select) => {
-                            return Array.from(select.options).map(opt => opt.text.trim()).filter(t => t.length > 0);
-                        }
-                    """, select_element)
-                    for opt_text in all_options:
-                        if opt_text and opt_text.lower() not in ["seleccionar", "select", "calendario", ""]:
-                            sanitized = sanitize_calendar_name(opt_text)
-                            calendars.append({
-                                "value": sanitized,
-                                "label": opt_text,
-                                "sanitized": sanitized
-                            })
-                            print(f"   📅 Calendario encontrado (método alternativo): {opt_text}")
-            except Exception:
-                pass
-        
     except Exception as e:
         print(f"⚠️  Error al obtener opciones de calendario: {str(e)}")
-    
+
+    # Si no hubo calendarios con <select>, intentar dropdown custom (ej: QA Platform)
+    if not calendars:
+        print("   💡 Sin opciones en <select>, intentando dropdown custom...")
+        calendars = _get_calendars_custom_dropdown(page, timeout)
+
     return calendars
 
 
@@ -246,15 +355,22 @@ def select_calendar(page: Page, calendar_label: str, timeout: int = 15000) -> bo
     Returns:
         True si se seleccionó correctamente, False en caso contrario
     """
-    # Selectores expandidos para encontrar el dropdown
+    # Misma prioridad que get_available_calendars (ID / data-testid primero)
     calendar_selectors = [
+        "#calendar-select",
+        "#calendario",
+        "select#calendar",
+        "[data-testid='calendar-dropdown']",
+        "[data-testid='calendar-select']",
+        "[data-testid*='calendar'] select",
+        "select[id*='calendar']",
+        "select[id*='calendario']",
+        "select[name='calendario']",
+        "select[name='calendar']",
         "select:has(option:has-text('Calendario'))",
         "select:has(option:has-text('2024'))",
         "select:has(option:has-text('2025'))",
-        "select:has(option:has-text('calendario'))",
         "[class*='calendar'] select",
-        "[class*='Calendar'] select",
-        "[data-testid*='calendar'] select",
         "select[name*='calendario']",
         "select[name*='calendar']",
         "select[name*='periodo']",
@@ -323,6 +439,9 @@ def select_calendar(page: Page, calendar_label: str, timeout: int = 15000) -> bo
             pass
     
     if dropdown is None:
+        print(f"   💡 No se encontró <select>, intentando selección en dropdown custom...")
+        if _select_calendar_custom_dropdown(page, calendar_label, timeout):
+            return True
         print(f"   ⚠️  No se encontró el dropdown de calendario para seleccionar '{calendar_label}'")
         return False
     
@@ -345,6 +464,9 @@ def select_calendar(page: Page, calendar_label: str, timeout: int = 15000) -> bo
                     except Exception:
                         continue
             except Exception:
+                # Fallback: dropdown puede ser custom (solo se encontró un contenedor con select vacío)
+                if _select_calendar_custom_dropdown(page, calendar_label, timeout):
+                    return True
                 return False
         
     # Esperar a que la página se actualice
@@ -355,6 +477,79 @@ def select_calendar(page: Page, calendar_label: str, timeout: int = 15000) -> bo
     
     page.wait_for_timeout(2000)  # Espera adicional para cambios visuales
     
+    return True
+
+
+def _calendar_sort_key(item: Dict[str, str]) -> tuple:
+    """Clave de orden: año descendente; mismo año → B antes que A."""
+    label = (item.get("label") or item.get("sanitized") or "").strip()
+    year_match = re.search(r"20\d{2}", label)
+    year = int(year_match.group(0)) if year_match else 0
+    letter = "B" if "B" in label.upper() or "b" in label else "A"
+    return (-year, 1 if letter == "B" else 0)
+
+
+def get_calendars_sorted_most_recent_first(calendars: List[Dict[str, str]]) -> List[Dict[str, str]]:
+    """
+    Devuelve la lista de calendarios ordenada por año lectivo más reciente primero.
+    Útil para recorrer todos los ciclos en orden (más reciente → más antiguo).
+
+    Args:
+        calendars: Lista de dicts con "label", "value", "sanitized"
+
+    Returns:
+        Lista ordenada (no se modifica la original).
+    """
+    if not calendars:
+        return []
+    return sorted(calendars, key=_calendar_sort_key)
+
+
+def get_most_recent_calendar(calendars: List[Dict[str, str]]) -> Optional[Dict[str, str]]:
+    """
+    Devuelve el año lectivo más reciente disponible.
+    Orden: año descendente; si mismo año, preferir B antes que A (más reciente en el año).
+
+    Args:
+        calendars: Lista de dicts con "label", "value", "sanitized"
+
+    Returns:
+        Un solo calendario (el más reciente) o None si la lista está vacía.
+    """
+    sorted_calendars = get_calendars_sorted_most_recent_first(calendars)
+    return sorted_calendars[0] if sorted_calendars else None
+
+
+def validate_no_combined_cycles(calendars: List[Dict[str, str]]) -> bool:
+    """
+    Verifica que la lista de calendarios no represente ciclos A y B combinados
+    de forma inconsistente (ej. no debe permitir seleccionar 2024A y 2024B al mismo tiempo,
+    o mostrar una opción que combine "2024 A y B" en una sola entrada).
+    Cada opción debe ser un ciclo único (un año + un tipo A o B, no ambos).
+
+    Returns:
+        True si las opciones son coherentes (cada opción es un ciclo único).
+    """
+    if not calendars:
+        return True
+    for cal in calendars:
+        label = (cal.get("label") or cal.get("sanitized") or "").strip().upper()
+        # No debe haber una sola opción que contenga tanto A como B para el mismo año (ej. "2024 A Y B")
+        if re.search(r"20\d{2}", label):
+            has_a = " A " in label or " CALENDARIO A" in label or label.endswith(" A")
+            has_b = " B " in label or " CALENDARIO B" in label or label.endswith(" B")
+            if has_a and has_b:
+                return False  # Opción combinada A y B en la misma entrada
+    seen = set()
+    for cal in calendars:
+        label = (cal.get("label") or cal.get("sanitized") or "").strip()
+        year_match = re.search(r"20\d{2}", label)
+        letter = "B" if "B" in label.upper() or "b" in label else "A"
+        year = year_match.group(0) if year_match else ""
+        key = f"{year}_{letter}"
+        if key in seen:
+            continue
+        seen.add(key)
     return True
 
 

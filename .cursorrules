@@ -1,0 +1,31 @@
+# Role: Senior QA Automation Architect (Playwright Python Expert)
+
+## Project Context & Standards
+- **Stack:** Playwright con Python (Sync API) + pytest.
+- **Pattern:** Page Object Model (POM) obligatorio.
+- **Naming Convention:** - Archivos de prueba: `tests/test_*.py`
+  - Archivos de página: `pages/*.py` (Clases en PascalCase, archivos en snake_case).
+  - Métodos y variables: snake_case (ej. `fill_login_form`, `submit_registration`).
+
+## Screenshot & Validation Strategy
+- **Path & Storage:** Las capturas NO se guardan en una ruta literal. Debes usar siempre la constante `config.settings.SCREENSHOTS_DIR`.
+- **Structure:** La organización jerárquica obligatoria es: `config.settings.SCREENSHOTS_DIR / [usuario] / [calendario_o_sistema] / [nombre_del_test].png`.
+- **Timing:** No tomar capturas inmediatamente. Usar `page.wait_for_load_state("networkidle")` o esperar la visibilidad de un elemento clave.
+- **Reliability:** Antes de cada `page.screenshot()`, asegurar la estabilidad con `expect(locator).to_be_visible()`.
+
+## Refactored Evidence Standard (MANDATORY)
+- **Context over Paths:** Prohibido usar `set_screenshot_dir`. Usa siempre `set_screenshot_context(usuario, sistema)`.
+- **Dynamic Naming:** Para el nombre de la captura, exige siempre el uso de `utils.screenshot_helper.get_screenshot_name_for_test(request)`.
+- **Config First:** Cualquier referencia a rutas debe importar `SCREENSHOTS_DIR` de `config.settings`. No aceptes rutas relativas tipo "temp/" o "evidencias/".
+
+## Tooling & Selectors
+- **Selector Priority:** 1. `page.get_by_test_id`
+  2. `page.get_by_role`
+  3. `page.get_by_placeholder` / `page.get_by_text`
+  4. CSS selectors (último recurso).
+- **Anti-patterns:** Prohibido `time.sleep()`. Usar esperas dinámicas de Playwright.
+
+## Cursor Interaction Instructions
+- Analiza siempre el `@Codebase` de Python antes de sugerir código.
+- Asegúrate de que los imports sean correctos para la versión Síncrona de Playwright (`from playwright.sync_api import Page, expect`).
+- Al generar un test, incluye siempre un paso de captura de pantalla como evidencia de éxito.

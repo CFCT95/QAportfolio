@@ -1,15 +1,13 @@
 """
-Prueba completa de Backoffice: Login + Navegación por todas las secciones con screenshots
-Esta prueba:
-1. Hace login en Backoffice
-2. Navega por todas las secciones disponibles
-3. Toma screenshots de cada sección
-4. Verifica que cada sección carga correctamente
+Prueba completa de Backoffice: Login + Navegación por todas las secciones con screenshots.
+Evidencias en config.settings.SCREENSHOTS_DIR / [user_key] / sistema/.
 """
 import pytest
+import os
 from playwright.sync_api import Page
 from pages.login_page import LoginPage
 from pages.backoffice_page import BackofficePage
+from config.settings import SCREENSHOTS_DIR, get_screenshot_folder_name
 
 
 @pytest.mark.smoke
@@ -41,13 +39,17 @@ class TestBackofficeSeccionesCompleto:
         backoffice_url = env_urls["backoffice_url"]
         backoffice_login_url = env_urls["backoffice_login_url"]
         env_name = "PRODUCCIÓN" if environment == "pro" else "QA"
-        
-        print(f"\n🎯 Iniciando prueba completa de secciones en Backoffice ({env_name}) para {user_key}...")
-        
+        # Evidencias por usuario: SCREENSHOTS_DIR / [profesor|rector|coordinador] / sistema/
+        folder_name = get_screenshot_folder_name(user_key) or user_key
+        login_page.set_screenshot_context(user_key, "sistema")
+        backoffice_page.set_screenshot_context(user_key, "sistema")
+        os.makedirs(os.path.join(SCREENSHOTS_DIR, folder_name, "sistema"), exist_ok=True)
+        print(f"\n🎯 Iniciando prueba completa de secciones en Backoffice ({env_name}) para {folder_name}...")
+        print(f"   📁 Evidencias: {SCREENSHOTS_DIR}/{folder_name}/sistema/")
         # Paso 1: Login en Backoffice
         print(f"\n📝 Paso 1: Login en Backoffice...")
         page.goto(backoffice_url, wait_until="domcontentloaded", timeout=30000)
-        login_page.login(user["username"], user["password"], login_url=backoffice_login_url)
+        login_page.login(user["username"], user["password"], login_url=backoffice_login_url, user_key=user_key)
         
         # Esperar a que la página cargue después del login
         try:
@@ -139,5 +141,5 @@ class TestBackofficeSeccionesCompleto:
             # Continuar de todas formas - el login fue exitoso y eso es lo importante
         
         print(f"\n✅ Prueba completa de secciones finalizada exitosamente")
-        print(f"   📸 Screenshots guardados en: reports/screenshots/")
+        print(f"   📸 Screenshots guardados en: {SCREENSHOTS_DIR}/{folder_name}/sistema/")
 

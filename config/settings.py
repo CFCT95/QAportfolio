@@ -12,8 +12,8 @@ load_dotenv()
 RELEASE_NAME = os.getenv("RELEASE_NAME", "Release_11_Diciembre_2025")
 
 # Nombre de la ejecución (para organizar evidencias por ejecución)
-# Se puede sobrescribir con variable de entorno EJECUCION_NAME
-EJECUCION_NAME = os.getenv("EJECUCION_NAME", "prueba#1")
+# Sobrescribir con variable de entorno EJECUCION_NAME. IMPR-1057 usa evidencias/IMPR-1057/profesor/
+EJECUCION_NAME = os.getenv("EJECUCION_NAME", "IMPR-1057")
 
 # URLs de la plataforma
 BASE_URL = os.getenv("BASE_URL", "https://pru-platform.edu21-improve.com")
@@ -25,10 +25,10 @@ BACKOFFICE_URL_PRO = os.getenv("BACKOFFICE_URL_PRO", "https://backoffice.edu21-i
 PLATFORM_LOGIN_URL_PRO = f"{PLATFORM_URL_PRO}/login"
 BACKOFFICE_LOGIN_URL_PRO = f"{BACKOFFICE_URL_PRO}/login"
 
-# URLs de QA
-PLATFORM_URL_QA = os.getenv("PLATFORM_URL_QA", "http://qa-platform.edu21-improve.com")
-BACKOFFICE_URL_QA = os.getenv("BACKOFFICE_URL_QA", "http://qa-backoffice.edu21-improve.com")
-PLATFORM_LOGIN_URL_QA = f"{PLATFORM_URL_QA}/login"
+# URLs de QA (login correcto: https://qa-platform.edu21-improve.com/login)
+PLATFORM_URL_QA = os.getenv("PLATFORM_URL_QA", "https://qa-platform.edu21-improve.com")
+BACKOFFICE_URL_QA = os.getenv("BACKOFFICE_URL_QA", "https://qa-backoffice.edu21-improve.com")
+PLATFORM_LOGIN_URL_QA = f"{PLATFORM_URL_QA.rstrip('/')}/login"
 BACKOFFICE_LOGIN_URL_QA = f"{BACKOFFICE_URL_QA}/login"
 
 # URLs por defecto (mantener compatibilidad con código existente)
@@ -99,123 +99,129 @@ BACKOFFICE_URLS = {
 USERNAME = os.getenv("USERNAME", "tu_usuario_aqui")
 PASSWORD = os.getenv("PASSWORD", "tu_contraseña_aqui")
 
-# Credenciales de producción separadas por ambiente
-
-# Usuarios para BACKOFFICE
-# Usuarios para BACKOFFICE (PRO)
-# Solo cristian para Backoffice
-PROD_USERS_BACKOFFICE = {
-    "cristian": {
-        "username": os.getenv("PROD_USER_CRISTIAN", "ccastanot@clb.improvecolombia.com"),
-        "password": os.getenv("PROD_PASS_CRISTIAN", "2yp2VoVsxKv6JX")
-    }
-}
-
-# Usuarios para PLATFORM (PRO)
-# Solo ccastanot@clb.improvecolombia.com para Platform
-PROD_USERS_PLATFORM = {
-    "cristian": {
-        "username": os.getenv("PROD_USER_CRISTIAN_PLATFORM", "ccastanot@clb.improvecolombia.com"),
-        "password": os.getenv("PROD_PASS_CRISTIAN_PLATFORM", "2yp2VoVsxKv6JX")
-    }
-}
-
-# Usuarios para QA (pueden ser diferentes o los mismos)
-# Solo cristian para Backoffice en QA
-QA_USERS_BACKOFFICE = {
-    "cristian": {
-        "username": os.getenv("QA_USER_CRISTIAN", os.getenv("PROD_USER_CRISTIAN", "ccastanot@clb.improvecolombia.com")),
-        "password": os.getenv("QA_PASS_CRISTIAN", os.getenv("PROD_PASS_CRISTIAN", "2yp2VoVsxKv6JX"))
-    }
-}
-
+# Configuración de usuarios para QA Platform
 QA_USERS_PLATFORM = {
     "cristian": {
-        "username": os.getenv("QA_USER_CRISTIAN_PLATFORM", "cristian.profesor"),
-        "password": os.getenv("QA_PASS_CRISTIAN_PLATFORM", "Improve01")
-    },
-    "gestor": {
-        "username": os.getenv("QA_USER_GESTOR_PLATFORM", "gestor.qa"),
-        "password": os.getenv("QA_PASS_GESTOR_PLATFORM", "PASSWORD_GESTOR")
-    },
-    "rector": {
-        "username": os.getenv("QA_USER_RECTOR_PLATFORM", "rector.qa"),
-        "password": os.getenv("QA_PASS_RECTOR_PLATFORM", "PASSWORD_RECTOR")
+        "username": "cristian.profesor",
+        "password": os.getenv("PASSWORD_CRISTIAN", "Improve01"),
+        "role": "Profesor"
     },
     "rector_torres": {
-        "username": os.getenv("QA_USER_RECTOR_TORRES_PLATFORM", "cristian.torres.rector"),
-        "password": os.getenv("QA_PASS_RECTOR_TORRES_PLATFORM", "Improve01")
+        "username": "cristian.torres.rector",
+        "password": os.getenv("PASSWORD_RECTOR_TORRES", "Improve01"),
+        "role": "Rector"
     },
     "coordinador_torres": {
-        "username": os.getenv("QA_USER_COORDINADOR_TORRES_PLATFORM", "cristian.torres.coordinador"),
-        "password": os.getenv("QA_PASS_COORDINADOR_TORRES_PLATFORM", "Improve01")
+        "username": "cristian.torres.coordinador",
+        "password": os.getenv("PASSWORD_COORDINADOR_TORRES", "Improve01"),
+        "role": "Coordinador"
+    },
+    "cristian_alumno": {
+        "username": "cristian.torres.alumno.pru",
+        "password": os.getenv("PASSWORD_CRISTIAN_ALUMNO", "Improve01"),
+        "role": "Alumno"
     }
 }
 
-# Mantener PROD_USERS para compatibilidad con código existente (usa usuarios de Backoffice)
-PROD_USERS = PROD_USERS_BACKOFFICE
+# Nombre de carpeta para evidencias por user_key (más fácil de identificar)
+# cristian → profesor, coordinador_torres → coordinador, rector_torres → rector, cristian_alumno → alumno
+USER_KEY_TO_FOLDER_NAME = {
+    "cristian": "profesor",
+    "cristian_torres": "profesor",
+    "rector_torres": "rector",
+    "coordinador_torres": "coordinador",
+    "cristian_alumno": "alumno",
+}
 
-# Configuración del navegador
-# Firefox configurado como navegador por defecto para mejor estabilidad en macOS
-BROWSER = os.getenv("BROWSER", "firefox")  # firefox (recomendado), chromium, webkit
+
+def get_screenshot_folder_name(user_key: str) -> str:
+    """
+    Devuelve el nombre de carpeta para evidencias según el user_key.
+    Así las carpetas se llaman profesor, coordinador, rector en lugar del key interno.
+    """
+    if not user_key:
+        return ""
+    key = user_key.strip()
+    return USER_KEY_TO_FOLDER_NAME.get(key, key.replace(" ", "_")[:50])
+
+# Configuración de usuarios para Backoffice (si se necesita en el futuro)
+BACKOFFICE_USERS = {
+    "admin": {
+        "username": os.getenv("BACKOFFICE_USERNAME", "admin"),
+        "password": os.getenv("BACKOFFICE_PASSWORD", "password"),
+        "role": "Administrador"
+    }
+}
+
+# Usuarios por ambiente para fixture env_users (conftest)
+PROD_USERS_PLATFORM = QA_USERS_PLATFORM
+PROD_USERS_BACKOFFICE = {
+    "cristian": {
+        "username": os.getenv("BACKOFFICE_USERNAME", "admin"),
+        "password": os.getenv("BACKOFFICE_PASSWORD", "password"),
+        "role": "Administrador"
+    }
+}
+QA_USERS_BACKOFFICE = PROD_USERS_BACKOFFICE
+
+# Configuración del navegador (Firefox predeterminado para IMPR-1057 y evasión)
+BROWSER = os.getenv("BROWSER", "firefox").lower().strip() or "firefox"
 HEADLESS = os.getenv("HEADLESS", "True").lower() == "true"
-TIMEOUT = int(os.getenv("TIMEOUT", "30000"))  # Timeout en milisegundos
 
-# Configuración de esperas
-IMPLICIT_WAIT = int(os.getenv("IMPLICIT_WAIT", "10"))  # segundos
-EXPLICIT_WAIT = int(os.getenv("EXPLICIT_WAIT", "30"))  # segundos
+# Timeouts (en milisegundos)
+TIMEOUT = int(os.getenv("TIMEOUT", "30000"))
+SHORT_WAIT = int(os.getenv("SHORT_WAIT", "2000"))
+MEDIUM_WAIT = int(os.getenv("MEDIUM_WAIT", "5000"))
+LONG_WAIT = int(os.getenv("LONG_WAIT", "10000"))
+SCREENSHOT_WAIT = int(os.getenv("SCREENSHOT_WAIT", "3000"))
+# Timeouts para smoke/test largos (navegación, esperas de carga)
+TIMEOUT_MEDIUM = int(os.getenv("TIMEOUT_MEDIUM", "15000"))   # 15 s
+TIMEOUT_LONG = int(os.getenv("TIMEOUT_LONG", "30000"))       # 30 s
 
-# Timeouts para esperas cortas (en milisegundos)
-SHORT_WAIT = 1000  # 1 segundo - para esperas cortas después de acciones
-MEDIUM_WAIT = 2000  # 2 segundos - para esperas medias
-LONG_WAIT = 3000  # 3 segundos - para esperas largas
-SCREENSHOT_WAIT = 1000  # 1 segundo - espera antes de tomar screenshot
-
-# Rutas de la aplicación
+# Rutas de reportes
 REPORTS_PATH = "/reports/teacher/factor/profesor"
-CONTENT_PATH = "/content"
-PROGRESS_PATH = "/reports/progress"
 
-# URLs de reportes en producción
+# URLs de reportes (con compatibilidad para QA que usa /misc/)
 REPORTS_URLS = {
-    "main": f"{PLATFORM_URL}/reports/teacher/factor/profesor",
-    "reinforcement_monitoring": f"{PLATFORM_URL}/reinforcementMonitoring",
-    "evaluation_grid": f"{PLATFORM_URL}/reportRejillaEvaluacion",
-    "fortalece": f"{PLATFORM_URL}/fortalece",
-    "contenidos": f"{PLATFORM_URL}/contenidos",
-    "masterclass": f"{PLATFORM_URL}/masterclass",
-    "quizzes": f"{PLATFORM_URL}/quizzes"
+    "test_results": "/misc/reports/teacher/factor/profesor",
+    "content_progress": "/misc/reports/teacher/factor/profesor",
+    "evaluation_grid": "/misc/reports/teacher/factor/profesor"
 }
 
-# Calendarios disponibles para pruebas
-CALENDARS = {
-    "2025_A": "2025 calendario A",
-    "2025_B": "2025 Calendario B"
-}
+# Calendarios disponibles (se detectan dinámicamente)
+CALENDARS = []
 
-# Configuración de reportes
-REPORTS_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "reports")
+# Configuración de evidencias (nueva estructura)
+EVIDENCIAS_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "evidencias")
+os.makedirs(EVIDENCIAS_DIR, exist_ok=True)
 
-# Directorio base para ejecuciones
-EJECUCIONES_DIR = os.path.join(REPORTS_DIR, "ejecuciones")
-os.makedirs(EJECUCIONES_DIR, exist_ok=True)
-
-# Directorio para la ejecución actual (prueba#1 por defecto)
-EJECUCION_NAME = os.getenv("EJECUCION_NAME", "prueba#1")
-EJECUCION_ACTUAL_DIR = os.path.join(EJECUCIONES_DIR, EJECUCION_NAME)
+# Directorio para la ejecución actual
+EJECUCION_ACTUAL_DIR = os.path.join(EVIDENCIAS_DIR, EJECUCION_NAME)
 os.makedirs(EJECUCION_ACTUAL_DIR, exist_ok=True)
 
 # Directorio de screenshots dentro de la ejecución actual
 SCREENSHOTS_DIR = os.path.join(EJECUCION_ACTUAL_DIR, "screenshots")
 os.makedirs(SCREENSHOTS_DIR, exist_ok=True)
 
-# Crear directorios base si no existen
-os.makedirs(REPORTS_DIR, exist_ok=True)
+# Directorio para fallos
+FALLOS_DIR = os.path.join(EJECUCION_ACTUAL_DIR, "fallos")
+os.makedirs(FALLOS_DIR, exist_ok=True)
+
+# Ticket IMPR-1057: Evidencias docente (Reporte Académico + Reporte de Rejillas)
+# Ruta: evidencias/IMPR-1057/profesor/[ciclo]/reporte_academico.png | reporte_rejillas.png
+IMPR_1057_EVIDENCE_BASE = os.path.join(EVIDENCIAS_DIR, "IMPR-1057")
+os.makedirs(IMPR_1057_EVIDENCE_BASE, exist_ok=True)
+os.makedirs(os.path.join(IMPR_1057_EVIDENCE_BASE, "profesor"), exist_ok=True)
+os.makedirs(os.path.join(IMPR_1057_EVIDENCE_BASE, "profesor", "sistema"), exist_ok=True)
+# Sesión guardada para bypass de login (evitar CAPTCHA en ejecuciones siguientes)
+AUTH_STATE_PATH = os.path.join(IMPR_1057_EVIDENCE_BASE, "auth.json")
+
+# Reportes HTML: solo bajo evidencias/[EJECUCION_NAME]/ (no se crea carpeta reports/ en raíz)
+REPORTS_DIR = os.path.join(EVIDENCIAS_DIR, EJECUCION_NAME)
+EJECUCIONES_DIR = REPORTS_DIR
 
 # Configuración de S3 (opcional)
 S3_BUCKET_NAME = os.getenv("S3_BUCKET_NAME", "")
 S3_REGION = os.getenv("S3_REGION", "us-east-1")
 AWS_ACCESS_KEY_ID = os.getenv("AWS_ACCESS_KEY_ID", "")
 AWS_SECRET_ACCESS_KEY = os.getenv("AWS_SECRET_ACCESS_KEY", "")
-UPLOAD_TO_S3 = os.getenv("UPLOAD_TO_S3", "false").lower() == "true"
-

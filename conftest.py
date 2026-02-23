@@ -26,21 +26,43 @@ def pytest_configure(config):
             config.option.playwright_trace = 'off'
     except Exception:
         pass
+    # Reporte IMPR-1057: fijar path desde el inicio para que pytest-html siempre lo genere al terminar
+    try:
+        mark = config.getoption("-m", default="")
+        if mark and "impr_1057" in str(mark):
+            from config.settings import EVIDENCIAS_DIR
+            report_path = os.path.join(EVIDENCIAS_DIR, "reporte_IMPR-1057.html")
+            os.makedirs(EVIDENCIAS_DIR, exist_ok=True)
+            config.option.htmlpath = report_path
+    except Exception:
+        pass
+    # Redirigir reporte HTML a evidencias/[EJECUCION_NAME]/report.html solo si no es IMPR-1057 ni reporte_final
+    try:
+        htmlpath = getattr(config.option, "htmlpath", None)
+        if htmlpath and "reporte_final" not in str(htmlpath) and "reporte_ultima_ejecucion" not in str(htmlpath) and "IMPR-1057" not in str(htmlpath):
+            from config.settings import EVIDENCIAS_DIR, EJECUCION_NAME
+            run_name = os.environ.get("EJECUCION_NAME", EJECUCION_NAME)
+            report_dir = os.path.join(EVIDENCIAS_DIR, run_name)
+            os.makedirs(report_dir, exist_ok=True)
+            config.option.htmlpath = os.path.join(report_dir, "report.html")
+    except Exception:
+        pass
 
 
 @pytest.fixture(scope="session")
 def browser_type_launch_args():
     """
     Configuración de argumentos para el lanzamiento del navegador
-    Optimizado para estabilidad y rendimiento
+    Optimizado para estabilidad y evasión de detección (--enable-automation no se envía).
     """
     args = {
         "headless": HEADLESS,
         "slow_mo": 50 if not HEADLESS else 0,  # Ralentizar ligeramente para estabilidad
     }
     
-    # Argumentos adicionales para estabilizar Chromium en macOS
+    # Crítico: no enviar señal de "controlado por software" (Chrome/Chromium)
     if BROWSER == "chromium":
+        args["ignore_default_args"] = ["--enable-automation"]
         args["args"] = [
             "--disable-blink-features=AutomationControlled",
             "--disable-dev-shm-usage",
@@ -52,50 +74,208 @@ def browser_type_launch_args():
             "--disable-backgrounding-occluded-windows",
             "--disable-renderer-backgrounding",
         ]
-    # Firefox es más estable en macOS y no requiere argumentos especiales
     elif BROWSER == "firefox":
-        # Firefox funciona mejor sin argumentos adicionales en macOS
-        pass
-    
+        # Perfil limpio: desactivar señales de marionette/automation que Playwright inyecta
+        args["firefox_user_prefs"] = {
+            "dom.webdriver.enabled": False,
+            "useAutomationExtension": False,
+            "marionette.enabled": False,
+            "devtools.jsonview.enabled": False,
+            "toolkit.telemetry.enabled": False,
+            "toolkit.telemetry.reportingpolicy.firstRun": False,
+            "browser.shell.checkDefaultBrowser": False,
+            "dom.disable_beforeunload": True,
+            "network.http.speculative-parallel-limit": 0,
+        }
     return args
+
+
+def _auth_state_valid(auth_path: str) -> bool:
+    """Comprueba si auth.json existe y tiene al menos una cookie no expirada."""
+    import json
+    import time
+    if not auth_path or not os.path.isfile(auth_path):
+        return False
+    try:
+        with open(auth_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        cookies = data.get("cookies") or []
+        now = time.time()
+        for c in cookies:
+            exp = c.get("expires", -1)
+            if exp == -1 or exp > now:
+                return True
+        return False
+    except Exception:
+        return False
 
 
 @pytest.fixture(scope="session")
 def browser_context_args():
     """
-    Configuración del contexto del navegador
-    Optimizado para estabilidad
-    IMPORTANTE: No incluir 'record_trace' para evitar tracing automático
+    Configuración del contexto del navegador.
+    User-Agent: IMPR_1057_USER_AGENT si está definido (mismo que navegador local para evitar fingerprinting),
+    si no aleatorio. storage_state (auth.json) para bypass de login si existe.
     """
-    return {
+    from config.settings import BROWSER, AUTH_STATE_PATH
+    from utils.stealth import get_consistent_user_agent
+    ua = get_consistent_user_agent(BROWSER)
+    kwargs = {
         "viewport": {"width": 1920, "height": 1080},
         "ignore_https_errors": True,
         "accept_downloads": True,
-        # NO incluir record_trace para evitar tracing automático
+        "user_agent": ua,
+        "locale": "es-ES",
     }
+    auth_abs = os.path.abspath(AUTH_STATE_PATH) if AUTH_STATE_PATH else ""
+    if os.path.isfile(auth_abs):
+        kwargs["storage_state"] = auth_abs
+        valid = _auth_state_valid(auth_abs)
+        print("[IMPR-1057] auth.json cargado: ruta absoluta={} | contenido_valido={} (cookies no expiradas)".format(
+            auth_abs, valid
+        ))
+        if not valid:
+            print("[IMPR-1057] AVISO: auth.json existe pero no hay cookies válidas; ejecute login manual (HEADLESS=False) para regenerar.")
+    else:
+        print("[IMPR-1057] auth.json no encontrado: {} (bypass desactivado)".format(auth_abs or AUTH_STATE_PATH))
+    return kwargs
 
 
 @pytest.fixture(scope="function")
-def page(context) -> Page:
+def page(context, request) -> Page:
     """
-    Fixture que proporciona una nueva página para cada test
-    Mejorado para manejar errores técnicos del framework
+    Fixture que proporciona una nueva página para cada test.
+    IMPR-1057: si auth.json es válido, bloquea redirección a login y redirige a reportes.
     """
     try:
+        import time
+        from config.settings import BROWSER
+        # Firefox + IMPR-1057: interceptar scripts de reCAPTCHA y añadir delay para que el DOM se asiente (evita "e is null")
+        if BROWSER == "firefox" and request.node.get_closest_marker("impr_1057"):
+            def _delay_recaptcha_script(route):
+                if route.request.resource_type == "script":
+                    try:
+                        response = route.fetch()
+                        time.sleep(0.5)
+                        route.fulfill(response=response)
+                    except Exception:
+                        try:
+                            route.fallback()
+                        except Exception:
+                            pass
+                else:
+                    try:
+                        route.fallback()
+                    except Exception:
+                        pass
+            try:
+                context.route("**/*recaptcha*", _delay_recaptcha_script)
+                context.route("**/google.com/recaptcha/**", _delay_recaptcha_script)
+                context.route("**/gstatic.com/recaptcha/**", _delay_recaptcha_script)
+            except Exception:
+                pass
         page = context.new_page()
-        
+        # IMPR-1057: route que bloquea carga de página de identidad/login cuando ya hay sesión (auth.json válido)
+        from config.settings import AUTH_STATE_PATH, PLATFORM_URL, REPORTS_PATH
+        auth_abs = os.path.abspath(AUTH_STATE_PATH or "")
+        if (
+            request.node.get_closest_marker("impr_1057")
+            and os.path.isfile(auth_abs)
+            and _auth_state_valid(auth_abs)
+        ):
+            redirect_url = "{}{}".format(PLATFORM_URL.rstrip("/"), REPORTS_PATH)
+            redirect_html = (
+                '<!DOCTYPE html><html><head><meta http-equiv="refresh" content="0;url={}"/></head>'
+                "<body>Redirigiendo a reportes...</body></html>"
+            ).format(redirect_url)
+
+            def _block_login_redirect(route):
+                if route.request.resource_type == "document" and (
+                    "/login" in (route.request.url or "")
+                    or "identity" in (route.request.url or "").lower()
+                ):
+                    route.fulfill(status=200, body=redirect_html, content_type="text/html; charset=utf-8")
+                else:
+                    route.fallback()
+
+            try:
+                context.route("**/*login*", _block_login_redirect)
+                context.route("**/*identity*", _block_login_redirect)
+            except Exception:
+                pass
+        # Evasión: Firefox necesita navigator.webdriver = undefined ANTES de cualquier script (incl. reCAPTCHA).
+        from config.settings import BROWSER
+        if BROWSER == "firefox":
+            _ff_webdriver_script = (
+                "(function(){'use strict';"
+                "if(window.self!==window.top)return;"
+                "if(/google\\.com\\/recaptcha|recaptcha\\.net|gstatic\\.com\\/recaptcha/i.test(window.location.href||''))return;"
+                "try{Object.defineProperty(navigator,'webdriver',{get:function(){return undefined;},configurable:true,enumerable:true});}"
+                "catch(e){}"
+                "})();"
+            )
+            try:
+                page.add_init_script(_ff_webdriver_script)
+            except Exception:
+                pass
+        try:
+            from utils.stealth import STEALTH_INIT_SCRIPT
+            page.add_init_script(STEALTH_INIT_SCRIPT)
+        except Exception:
+            pass
         # Configurar timeouts
         page.set_default_timeout(TIMEOUT)
         page.set_default_navigation_timeout(TIMEOUT)
-        
-        # Listener para capturar errores de consola (solo errores críticos)
+        # Listener: IMPR-1057 captura todo el console para depuración en fallo; resto solo errores críticos
+        _capture_full = request.node.get_closest_marker("impr_1057") is not None
+        if _capture_full:
+            request.node._console_log = []
+        _node = request.node
+
         def handle_console(msg):
-            if msg.type == "error" and any(keyword in msg.text.lower() 
-                                          for keyword in ["cannot read", "undefined", "null reference"]):
-                print(f"⚠️  Console Error: {msg.text}")
-        
+            text = (msg.text or "")
+            if _capture_full:
+                try:
+                    entry = "[{}] {}".format(msg.type, text)
+                    try:
+                        loc = msg.location
+                        if loc:
+                            url = loc.get("url", "") if isinstance(loc, dict) else getattr(loc, "url", "")
+                            line = loc.get("line_number", loc.get("lineNumber", "")) if isinstance(loc, dict) else getattr(loc, "line_number", getattr(loc, "lineNumber", ""))
+                            col = loc.get("column_number", loc.get("columnNumber", "")) if isinstance(loc, dict) else getattr(loc, "column_number", getattr(loc, "columnNumber", ""))
+                            entry += "\n  @ {}:{}:{}".format(url, line, col)
+                    except Exception:
+                        try:
+                            loc = msg.location()
+                            if loc:
+                                entry += "\n  @ {}:{}:{}".format(
+                                    getattr(loc, "url", ""),
+                                    getattr(loc, "line_number", getattr(loc, "lineNumber", "")),
+                                    getattr(loc, "column_number", getattr(loc, "columnNumber", "")),
+                                )
+                        except Exception:
+                            pass
+                    _node._console_log.append(entry)
+                except Exception:
+                    pass
+            if msg.type == "error" and any(
+                k in text.lower() for k in ("cannot read", "undefined", "null reference", "e is null")
+            ):
+                print("⚠️  Console Error: {}".format(text))
+                try:
+                    loc = getattr(msg, "location", None)
+                    if loc is None and callable(getattr(msg, "location", None)):
+                        loc = msg.location()
+                    if loc:
+                        u = loc.get("url", "") if isinstance(loc, dict) else getattr(loc, "url", "")
+                        ln = loc.get("line_number", loc.get("lineNumber", "")) if isinstance(loc, dict) else getattr(loc, "line_number", getattr(loc, "lineNumber", ""))
+                        co = loc.get("column_number", loc.get("columnNumber", "")) if isinstance(loc, dict) else getattr(loc, "column_number", getattr(loc, "columnNumber", ""))
+                        print("    Ubicación JS: {}:{}:{}".format(u, ln, co))
+                except Exception:
+                    pass
+
         page.on("console", handle_console)
-        
+
         yield page
         
     except Exception as e:
@@ -129,27 +309,49 @@ def page(context) -> Page:
 
 
 @pytest.fixture(scope="function", autouse=True)
-def setup_test_environment(page: Page):
+def setup_test_environment(page: Page, request):
     """
-    Setup que se ejecuta antes de cada test
-    Limpia el estado entre tests
+    Setup que se ejecuta antes de cada test.
+    IMPR-1057: no limpiar cookies cuando existe auth.json para que el bypass use storage_state.
     """
-    # Limpiar cookies y storage antes de cada test para evitar problemas de sesión
+    from config.settings import AUTH_STATE_PATH
     try:
-        if page and not page.is_closed() and hasattr(page, 'context'):
-            page.context.clear_cookies()
+        is_impr1057 = getattr(request, "node", None) and request.node.get_closest_marker("impr_1057") is not None
     except Exception:
-        pass
-    
+        is_impr1057 = False
+    auth_abs = os.path.abspath(AUTH_STATE_PATH or "")
+    skip_clear = (
+        is_impr1057
+        and os.path.isfile(auth_abs)
+        and _auth_state_valid(auth_abs)
+    )
+    if not skip_clear:
+        try:
+            if page and not page.is_closed() and hasattr(page, "context"):
+                page.context.clear_cookies()
+        except Exception:
+            pass
     yield
-    
     # Cleanup después de cada test
     try:
-        # Limpiar cualquier diálogo abierto
         if page and not page.is_closed():
             page.evaluate("window.onbeforeunload = null;")
     except Exception:
         pass
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection_modifyitems(config, items):
+    """Si se ejecuta algún test con marker impr_1057, reporte HTML a evidencias/reporte_IMPR-1057.html"""
+    if not items:
+        return
+    has_impr1057 = any(item.get_closest_marker("impr_1057") for item in items)
+    if has_impr1057:
+        from config.settings import EVIDENCIAS_DIR
+        config.option.htmlpath = os.path.join(EVIDENCIAS_DIR, "reporte_IMPR-1057.html")
+        config._impr_1057_run = True  # Para S3 al finalizar
+    else:
+        config._impr_1057_run = False
 
 
 def get_short_test_name(item) -> str:
@@ -207,12 +409,16 @@ def pytest_runtest_makereport(item, call):
             page = item.funcargs["page"]
             try:
                 # Intentar determinar directorio de usuario desde el test
-                # REGLA: Screenshots de error deben ir a [usuario]/sistema/FAIL_*.png
-                from config.settings import SCREENSHOTS_DIR, EJECUCION_NAME
+                # REGLA: Screenshots de error deben ir a [nombre_carpeta]/sistema/FAIL_*.png (profesor, rector, coordinador)
+                from config.settings import SCREENSHOTS_DIR, EJECUCION_NAME, get_screenshot_folder_name, IMPR_1057_EVIDENCE_BASE
                 
-                screenshot_dir = SCREENSHOTS_DIR
+                # Ticket IMPR-1057: evidencias en evidencias/IMPR-1057/profesor/sistema/
+                if item.get_closest_marker("impr_1057"):
+                    screenshot_dir = os.path.join(IMPR_1057_EVIDENCE_BASE, "profesor", "sistema")
+                else:
+                    screenshot_dir = SCREENSHOTS_DIR
                 
-                # Si el test tiene información de usuario, usar su carpeta
+                # Si el test tiene información de usuario, usar su carpeta (profesor, coordinador, rector)
                 user_key = None
                 if hasattr(item, 'callspec') and item.callspec:
                     params = item.callspec.params if hasattr(item.callspec, 'params') else {}
@@ -226,11 +432,12 @@ def pytest_runtest_makereport(item, call):
                             user_key = key
                             break
                 
-                # Construir ruta: [ejecucion]/screenshots/[usuario]/sistema/
-                if user_key:
-                    screenshot_dir = os.path.join(SCREENSHOTS_DIR, str(user_key), "sistema")
-                else:
-                    # Fallback: usar carpeta sistema genérica
+                # Construir ruta: [ejecucion]/screenshots/[profesor|rector|coordinador]/sistema/
+                # (solo si no es IMPR-1057, ya fijado arriba)
+                if not item.get_closest_marker("impr_1057") and user_key:
+                    folder_name = get_screenshot_folder_name(str(user_key))
+                    screenshot_dir = os.path.join(SCREENSHOTS_DIR, folder_name, "sistema") if folder_name else os.path.join(SCREENSHOTS_DIR, str(user_key), "sistema")
+                elif not item.get_closest_marker("impr_1057"):
                     screenshot_dir = os.path.join(SCREENSHOTS_DIR, "sistema")
                 
                 os.makedirs(screenshot_dir, exist_ok=True)
@@ -243,12 +450,78 @@ def pytest_runtest_makereport(item, call):
                 
                 # Verificar que la página esté disponible y no cerrada
                 if page and not page.is_closed():
-                    page.screenshot(path=screenshot_path, full_page=True, timeout=5000)
-                    print(f"❌ Screenshot de error guardado: {screenshot_path}")
+                    # Capturar screenshot en memoria (bytes) para embeber sin depender de archivos externos
+                    screenshot_bytes = page.screenshot(full_page=True, timeout=5000)
+                    try:
+                        with open(screenshot_path, "wb") as f:
+                            f.write(screenshot_bytes)
+                        print(f"❌ Screenshot de error guardado: {screenshot_path}")
+                    except Exception:
+                        pass
+                    # Embeber Base64 en el reporte: 100% autocontenido, reporte funcional al mover de carpeta
+                    try:
+                        import base64
+                        pytest_html = item.config.pluginmanager.getplugin("html")
+                        if pytest_html and hasattr(rep, "extra"):
+                            b64 = base64.b64encode(screenshot_bytes).decode("utf-8")
+                            extra = getattr(rep, "extra", [])
+                            extra.append(pytest_html.extras.image(f"data:image/png;base64,{b64}", "Screenshot fallo"))
+                            rep.extra = extra
+                    except Exception:
+                        pass
             except PlaywrightTimeoutError:
                 print(f"⚠️  Timeout al tomar screenshot de error para {item.name}")
             except Exception as e:
                 # No imprimir errores de screenshot para evitar ruido
+                pass
+
+        # IMPR-1057: en fallo, guardar console completo del navegador para depuración (e is null, etc.)
+        if rep.when == "call" and rep.failed and item.get_closest_marker("impr_1057"):
+            from config.settings import IMPR_1057_EVIDENCE_BASE
+            console_log = getattr(item, "_console_log", None)
+            if console_log is not None:
+                console_dir = os.path.join(IMPR_1057_EVIDENCE_BASE, "profesor", "sistema")
+                os.makedirs(console_dir, exist_ok=True)
+                console_path = os.path.join(console_dir, "console_log_fallo.txt")
+                try:
+                    lines = list(console_log) if console_log else []
+                    if not lines:
+                        lines = ["(No se capturaron mensajes de consola: fallo antes de navegar o sin actividad en la página.)"]
+                    with open(console_path, "w", encoding="utf-8") as f:
+                        f.write("\n".join(lines))
+                    print("📋 Console log guardado: {}".format(console_path))
+                    try:
+                        pytest_html = item.config.pluginmanager.getplugin("html")
+                        if pytest_html and hasattr(rep, "extra"):
+                            extra = list(getattr(rep, "extra", []))
+                            with open(console_path, "r", encoding="utf-8") as f:
+                                extra.append(pytest_html.extras.text(f.read(), name="Console log (fallo)"))
+                            rep.extra = extra
+                    except Exception:
+                        pass
+                except Exception:
+                    pass
+
+    # IMPR-1057: embeber screenshots de éxito (reporte académico y rejillas por ciclo) en el reporte HTML
+    if rep.when == "call" and rep.passed and item.get_closest_marker("impr_1057"):
+        evidence_paths = getattr(item, "_impr1057_evidence_paths", None)
+        if evidence_paths:
+            try:
+                import base64
+                pytest_html = item.config.pluginmanager.getplugin("html")
+                if pytest_html and hasattr(rep, "extra"):
+                    extra = list(getattr(rep, "extra", []))
+                    for path in evidence_paths:
+                        if path and os.path.isfile(path):
+                            with open(path, "rb") as f:
+                                b64 = base64.b64encode(f.read()).decode("utf-8")
+                            # Etiqueta por ciclo: nombre carpeta + nombre archivo (ej. "2025_Calendario_B - reporte_academico_EXITO.png")
+                            parent = os.path.basename(os.path.dirname(path))
+                            base = os.path.basename(path)
+                            label = f"{parent} - {base}" if parent and parent != "profesor" else base
+                            extra.append(pytest_html.extras.image(f"data:image/png;base64,{b64}", label))
+                    rep.extra = extra
+            except Exception:
                 pass
 
 
@@ -260,16 +533,47 @@ def pytest_html_report_title(report):
 
 @pytest.hookimpl(trylast=True)
 def pytest_sessionfinish(session, exitstatus):
-    """Post-procesar el reporte HTML para inyectar CSS en el head"""
+    """Post-procesar el reporte HTML para inyectar CSS en el head; disparar subida S3 para IMPR-1057."""
     import re
     from pathlib import Path
-    
-    # Buscar el último reporte HTML generado
-    html_reports = list(Path("reports").rglob("report*.html"))
+    from config.settings import EVIDENCIAS_DIR
+
+    # IMPR-1057: indicar siempre la ruta del reporte al terminar
+    if getattr(session.config, "_impr_1057_run", False):
+        report_path = os.path.join(EVIDENCIAS_DIR, "reporte_IMPR-1057.html")
+        if os.path.isfile(report_path):
+            print("\n📄 Reporte HTML generado: {}".format(report_path))
+
+    # IMPR-1057: subir evidencias a S3 al finalizar si está configurado
+    if getattr(session.config, "_impr_1057_run", False) and os.getenv("S3_BUCKET_NAME"):
+        try:
+            from config.settings import IMPR_1057_EVIDENCE_BASE
+            from utils.s3_uploader import S3Uploader
+            env = os.environ.get("ENVIRONMENT", "qa")
+            uploader = S3Uploader()
+            prefix = f"reports/{env}/IMPR_1057"
+            # Subir reporte HTML (evidencias/reporte_IMPR-1057.html)
+            report_html = os.path.join(EVIDENCIAS_DIR, "reporte_IMPR-1057.html")
+            if os.path.isfile(report_html):
+                uploader.upload_file(report_html, f"{prefix}/reporte_IMPR-1057.html", make_public=True)
+            # Subir carpeta IMPR-1057 (profesor/[ciclo]/*.png)
+            if os.path.isdir(IMPR_1057_EVIDENCE_BASE):
+                uploader.upload_directory(
+                    IMPR_1057_EVIDENCE_BASE,
+                    f"{prefix}/evidencias",
+                    make_public=True,
+                    file_extensions=[".png", ".jpg", ".jpeg"],
+                )
+            print("✅ Subida S3 IMPR-1057 completada")
+        except Exception as e:
+            print(f"⚠️  Subida S3 IMPR-1057 no ejecutada: {e}")
+
+    # Buscar el último reporte HTML solo bajo evidencias/ (no usar reports/ en raíz)
+    html_reports = []
+    if Path("evidencias").exists():
+        html_reports = list(Path("evidencias").rglob("report*.html"))
     if not html_reports:
         return
-    
-    # Obtener el reporte más reciente
     latest_report = max(html_reports, key=lambda p: p.stat().st_mtime)
     
     # Leer el contenido del reporte
@@ -295,15 +599,18 @@ def pytest_sessionfinish(session, exitstatus):
         html_content = html_content[:head_end_pos] + css_tag + html_content[head_end_pos:]
     
     # Validar y limpiar rutas de imágenes: solo mostrar imágenes de estructura válida
-    # Estructura válida: ejecuciones/[prueba]/screenshots/[usuario]/[calendario|sistema]/[archivo].png
+    # Estructura válida: evidencias/.../screenshots/[usuario]/[calendario|sistema]/[archivo].png (o legacy ejecuciones/...)
     import re
     def validate_image_path(match):
         img_tag = match.group(0)
         src_match = re.search(r'src=["\']([^"\']+)["\']', img_tag)
         if src_match:
             img_path = src_match.group(1)
-            # Verificar que la ruta esté en estructura válida
-            if 'ejecuciones' in img_path and 'screenshots' in img_path:
+            # data:image/png;base64,... es siempre válido (autocontenido)
+            if img_path.startswith("data:image"):
+                return img_tag
+            # Estructura válida: screenshots bajo evidencias (config) o legacy reports/ejecuciones
+            if 'screenshots' in img_path and ('evidencias' in img_path or 'ejecuciones' in img_path):
                 # Verificar que tenga usuario y calendario/sistema
                 parts = img_path.split('/')
                 if 'screenshots' in parts:

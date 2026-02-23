@@ -6,7 +6,12 @@ from playwright.sync_api import Page
 from pages.base_page import BasePage
 from config.settings import BASE_URL, PLATFORM_URL, REPORTS_PATH, REPORTS_URLS, CALENDARS, SCREENSHOT_WAIT, LONG_WAIT, MEDIUM_WAIT
 from utils.helpers import wait_for_network_idle
-from utils.calendar_helper import get_available_calendars, select_calendar, validate_calendar_change, sanitize_calendar_name
+from utils.calendar_helper import (
+    get_available_calendars,
+    select_calendar,
+    validate_calendar_change,
+    sanitize_calendar_name,
+)
 
 
 class ReportsPage(BasePage):
@@ -21,7 +26,6 @@ class ReportsPage(BasePage):
     
     # Menú de reportes - Selectores actualizados con la UI real
     TEST_RESULTS_LINK = "span.menu-item:has-text('Resultados de pruebas'), text=Resultados de pruebas"
-    CONTENT_PROGRESS_LINK = "span.menu-item:has-text('Progreso en contenidos'), text=Progreso en contenidos"
     EVALUATION_GRID_LINK = "span.menu-item:has-text('Rejilla de evaluación'), text=Rejilla de evaluación"
     REINFORCEMENT_CONTENT_LINK = "span.menu-item:has-text('Contenido de refuerzo'), text=Contenido de refuerzo"
     MICROCONTENT_LINK = "span.menu-item:has-text('Microcontenidos'), text=Microcontenidos"
@@ -672,249 +676,6 @@ class ReportsPage(BasePage):
                 except Exception:
                     pass
     
-    def click_content_progress(self, take_screenshot: bool = True):
-        """
-        Navega a "Progreso en contenidos" usando navegación directa por URL
-        
-        Args:
-            take_screenshot: Si True, toma screenshot después de navegar
-        """
-        print(f"🔍 Navegando a: Progreso en contenidos")
-        
-        try:
-            # Obtener URL base actual
-            current_url = self.page.url
-            base_url = current_url.split('/reports')[0] if '/reports' in current_url else current_url.split('/login')[0] if '/login' in current_url else current_url.rsplit('/', 1)[0]
-            
-            # URLs posibles para el módulo de progreso en contenidos
-            # Usar /misc/ para QA según la estructura real
-            posibles_urls = [
-                f"{base_url}/misc/reports/teacher/factor/profesor/content-progress",
-                f"{base_url}/reports/teacher/factor/profesor/content-progress",
-                f"{base_url}/reports/teacher/factor/profesor/content_progress",
-                f"{base_url}/reports/content-progress",
-                f"{base_url}/reports/content_progress",
-                f"{base_url}/reports/progress",
-                f"{base_url}/reports/progreso"
-            ]
-            
-            navegado = False
-            url_final = None
-            
-            # Intentar navegar a cada URL posible
-            for url_intento in posibles_urls:
-                try:
-                    print(f"   🔄 Intentando URL: {url_intento}")
-                    self.page.goto(url_intento, wait_until="domcontentloaded", timeout=15000)
-                    self.page.wait_for_timeout(5000)
-                    
-                    # Verificar que realmente navegamos y NO estamos en página de error
-                    page_content_check = self.page.content().lower()
-                    es_pagina_error = (
-                        'página no encontrada' in page_content_check or
-                        'page not found' in page_content_check or
-                        '404' in page_content_check or
-                        'not found' in page_content_check or
-                        'error 404' in page_content_check
-                    )
-                    
-                    if not es_pagina_error and (url_intento in self.page.url or '/progress' in self.page.url.lower() or '/progreso' in self.page.url.lower() or '/content' in self.page.url.lower()):
-                        # Verificar que hay contenido del módulo
-                        try:
-                            tiene_tabla = self.page.locator("table, [role='table'], [class*='table']").count() > 0
-                            tiene_contenido = len(self.page.content()) > 2000
-                            
-                            if tiene_tabla or tiene_contenido:
-                                print(f"   ✅ Navegación exitosa a: {url_intento}")
-                                navegado = True
-                                url_final = url_intento
-                                break
-                            else:
-                                print(f"   ⚠️  URL válida pero contenido insuficiente")
-                        except Exception:
-                            pass
-                    elif es_pagina_error:
-                        print(f"   ❌ Página de error detectada, intentando siguiente URL...")
-                        continue
-                except Exception as e:
-                    print(f"   ⚠️  Error con URL {url_intento}: {str(e)}")
-                    continue
-            
-            if not navegado:
-                print(f"⚠️  No se pudo navegar por URL directa, intentando por menú...")
-                # Fallback: intentar por menú
-                selectors = [
-                    "span.menu-item:has-text('Progreso en contenidos')",
-                    "text=Progreso en contenidos",
-                    "a:has-text('Progreso en contenidos')"
-                ]
-                self._click_report_item(selectors, "modulo_content_progress", take_screenshot=False)
-                self.page.wait_for_timeout(5000)
-            
-            # GARANTIZAR screenshot DENTRO del módulo - SIEMPRE
-            if take_screenshot:
-                try:
-                    # Esperar a que el módulo cargue completamente
-                    print(f"   ⏳ Esperando carga completa del módulo...")
-                    
-                    # Esperar múltiples estados de carga
-                    try:
-                        self.page.wait_for_load_state("networkidle", timeout=40000)
-                    except Exception:
-                        try:
-                            self.page.wait_for_load_state("load", timeout=30000)
-                        except Exception:
-                            self.page.wait_for_load_state("domcontentloaded", timeout=20000)
-                    
-                    # Esperar a que iframes carguen (Power BI puede estar en iframe)
-                    try:
-                        frames = self.page.frames
-                        if len(frames) > 1:  # Hay iframes
-                            print(f"   🔄 Detectados {len(frames)} frames, esperando carga...")
-                            for i, frame in enumerate(frames):
-                                try:
-                                    print(f"      Frame {i+1}: Esperando networkidle...")
-                                    frame.wait_for_load_state("networkidle", timeout=30000)
-                                    print(f"      Frame {i+1}: networkidle completado")
-                                except Exception:
-                                    try:
-                                        print(f"      Frame {i+1}: Esperando load...")
-                                        frame.wait_for_load_state("load", timeout=25000)
-                                        print(f"      Frame {i+1}: load completado")
-                                    except Exception:
-                                        try:
-                                            print(f"      Frame {i+1}: Esperando domcontentloaded...")
-                                            frame.wait_for_load_state("domcontentloaded", timeout=20000)
-                                            print(f"      Frame {i+1}: domcontentloaded completado")
-                                        except Exception:
-                                            print(f"      Frame {i+1}: Timeout, continuando...")
-                                            pass
-                    except Exception as e:
-                        print(f"   ⚠️  Error esperando frames: {str(e)}")
-                    
-                    # Hacer scroll para activar lazy loading y cargar contenido
-                    print(f"   📜 Haciendo scroll para activar carga de contenido...")
-                    try:
-                        self.page.evaluate("window.scrollTo(0, 0)")
-                        self.page.wait_for_timeout(2000)
-                        self.page.evaluate("window.scrollTo(0, document.body.scrollHeight / 2)")
-                        self.page.wait_for_timeout(2000)
-                        self.page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-                        self.page.wait_for_timeout(2000)
-                        self.page.evaluate("window.scrollTo(0, 0)")
-                        self.page.wait_for_timeout(2000)
-                    except Exception:
-                        pass
-                    
-                    # Esperar a elementos específicos del módulo antes de screenshot
-                    print(f"   🔍 Buscando elementos específicos del módulo...")
-                    selectores_esperar = [
-                        "select[name*='Grado'], select[name*='grado'], select[id*='Grado'], select[id*='grado']",
-                        "select[name*='Curso'], select[name*='curso'], select[id*='Curso'], select[id*='curso']",
-                        "[class*='filter'], [class*='Filter'], [id*='filter'], [id*='Filter']",
-                        "[class*='progress'], [class*='Progress'], [id*='progress']",
-                        "table, [role='table'], [class*='table'], [class*='Table']",
-                        "[class*='powerbi'], iframe[src*='powerbi'], iframe[src*='PowerBI']",
-                        "button:has-text('Descargar'), [class*='download'], [class*='Download']"
-                    ]
-                    
-                    elementos_cargados = False
-                    for selector in selectores_esperar:
-                        try:
-                            element = self.page.locator(selector).first
-                            if element.count() > 0:
-                                element.wait_for(state="visible", timeout=20000)
-                                elementos_cargados = True
-                                print(f"   ✅ Elemento detectado: {selector}")
-                                # Si encontramos un elemento, esperar un poco más para que cargue completamente
-                                self.page.wait_for_timeout(3000)
-                                break
-                        except Exception:
-                            continue
-                    
-                    # Esperar adicional para contenido dinámico y Power BI (dinámico basado en iframes)
-                    try:
-                        frames_count = len(self.page.frames)
-                        if frames_count > 1:
-                            # Si hay iframes (Power BI), esperar más tiempo
-                            wait_time = 10000  # 10 segundos para Power BI
-                            print(f"   ⏳ Esperando contenido dinámico y Power BI ({wait_time/1000}s - {frames_count} frames detectados)...")
-                        else:
-                            # Si no hay iframes, esperar menos tiempo
-                            wait_time = 3000  # 3 segundos
-                            print(f"   ⏳ Esperando contenido dinámico ({wait_time/1000}s)...")
-                        self.page.wait_for_timeout(wait_time)
-                    except Exception:
-                        # Fallback: espera mínima
-                        self.page.wait_for_timeout(5000)
-                    
-                    # Hacer scroll nuevamente para asegurar que todo está visible
-                    try:
-                        self.page.evaluate("window.scrollTo(0, 0)")
-                        self.page.wait_for_timeout(2000)
-                    except Exception:
-                        pass
-                    
-                    # Verificar contenido antes de screenshot
-                    page_content = self.page.content()
-                    page_content_lower = page_content.lower()
-                    
-                    # Verificar que NO estamos en página de error
-                    es_pagina_error = (
-                        'página no encontrada' in page_content_lower or
-                        'page not found' in page_content_lower or
-                        '404' in page_content_lower or
-                        'not found' in page_content_lower or
-                        'error 404' in page_content_lower
-                    )
-                    
-                    if es_pagina_error:
-                        print(f"   ❌ ERROR: Página de error detectada, no se tomará screenshot")
-                        print(f"   🔄 Intentando navegar de nuevo...")
-                        raise Exception("Página de error detectada - 404")
-                    
-                    tiene_tabla = self.page.locator("table, [role='table'], [class*='table'], [class*='grid']").count() > 0
-                    tiene_filtros = self.page.locator("select, [class*='filter'], [class*='Filter']").count() > 0
-                    tiene_contenido = len(page_content) > 5000  # Aumentado a 5000
-                    
-                    # Verificar URL actual
-                    url_actual = self.page.url
-                    print(f"   📍 URL actual: {url_actual}")
-                    print(f"   📊 Contenido: {len(page_content)} caracteres, Tablas: {tiene_tabla}, Filtros: {tiene_filtros}")
-                    
-                    if tiene_contenido or tiene_tabla or tiene_filtros:
-                        print(f"   📸 Tomando screenshot DENTRO de Progreso en contenidos...")
-                        screenshot_path = self.take_screenshot("modulo_content_progress_dentro")
-                        if screenshot_path:
-                            print(f"   ✅ Screenshot DENTRO guardado: modulo_content_progress_dentro.png")
-                        
-                        # Esperar más para asegurar que todo el contenido dinámico cargó
-                        self.page.wait_for_timeout(10000)  # 10 segundos adicionales
-                        screenshot_path_2 = self.take_screenshot("modulo_content_progress_dentro_final")
-                        if screenshot_path_2:
-                            print(f"   ✅ Screenshot adicional guardado: modulo_content_progress_dentro_final.png")
-                    else:
-                        print(f"   ⚠️  Contenido limitado, tomando screenshot de todas formas...")
-                        self.take_screenshot("modulo_content_progress_dentro_contenido_limite")
-                except Exception as e:
-                    print(f"   ❌ Error al tomar screenshot dentro del módulo: {str(e)}")
-                    import traceback
-                    traceback.print_exc()
-                    # Screenshot de emergencia
-                    try:
-                        self.take_screenshot("modulo_content_progress_dentro_emergencia")
-                    except Exception:
-                        pass
-        except Exception as e:
-            print(f"❌ Error en click_content_progress: {str(e)}")
-            import traceback
-            traceback.print_exc()
-            if take_screenshot:
-                try:
-                    self.take_screenshot("modulo_content_progress_error")
-                except Exception:
-                    pass
-    
     def click_evaluation_grid(self, take_screenshot: bool = True):
         """
         Navega a "Rejilla de evaluación" usando navegación directa por URL
@@ -1212,6 +973,17 @@ class ReportsPage(BasePage):
             "text=Quizzes"
         ]
         self._click_report_item(selectors, "reporte_quizzes", take_screenshot)
+
+    def click_lectores_c(self, take_screenshot: bool = True):
+        """
+        Hace click en el enlace de "Lectores C" (módulo visible para perfil Alumno).
+        """
+        selectors = [
+            "span.menu-item:has-text('Lectores C')",
+            "text=Lectores C",
+            "[href*='lectores']",
+        ]
+        self._click_report_item(selectors, "alumno_lectores_c", take_screenshot)
     
     def is_report_displayed(self) -> bool:
         """
@@ -1279,8 +1051,8 @@ class ReportsPage(BasePage):
         Args:
             calendar: Calendario a seleccionar (puede ser "2025_A", "2025_B" o el texto completo "2025 Calendario A")
         """
-        # Si es una clave de CALENDARS, obtener el texto
-        calendar_text = CALENDARS.get(calendar, calendar)
+        # CALENDARS en settings puede ser lista [] o dict; usar .get solo si es dict
+        calendar_text = CALENDARS.get(calendar, calendar) if isinstance(CALENDARS, dict) else calendar
         
         # Intentar seleccionar el calendario
         success = select_calendar(self.page, calendar_text)
@@ -1405,4 +1177,69 @@ class ReportsPage(BasePage):
     def navigate_to_quizzes(self, base_url: str = None, take_screenshot: bool = True):
         """Navega a la página de Quizzes"""
         self.navigate_to_report("quizzes", base_url, take_screenshot=take_screenshot)
+
+    # --- IMPR-1057: Reporte Académico (PowerBI) y Reporte de Rejillas ---
+
+    def navigate_to_reporte_academico_impr1057(self, base_url: str, take_screenshot: bool = False, screenshot_name: str = None):
+        """
+        Navega al Reporte Académico (PowerBI). URL: {base_url}/powerbi
+        Reintentos: hasta 3 intentos; si el iframe no aparece en 20s, reload e intentar de nuevo.
+        Timeout final del iframe: 45s.
+        """
+        url = f"{base_url.rstrip('/')}/powerbi"
+        iframe_selector = "iframe[src*='powerbi'], iframe[src*='PowerBI'], iframe[title*='Power'], [class*='powerbi'] iframe"
+        fallback_selector = "iframe, [class*='report'], [class*='embed']"
+        max_retries = 3
+        iframe_visible = False
+        for attempt in range(1, max_retries + 1):
+            if attempt > 1:
+                self.page.reload(wait_until="domcontentloaded", timeout=20000)
+            else:
+                self.page.goto(url, wait_until="domcontentloaded", timeout=20000)
+            try:
+                self.page.wait_for_load_state("networkidle", timeout=15000)
+            except Exception:
+                self.page.wait_for_load_state("load", timeout=12000)
+            timeout_iframe = 45000 if attempt == max_retries else 20000
+            try:
+                self.page.locator(iframe_selector).first.wait_for(state="visible", timeout=timeout_iframe)
+                iframe_visible = True
+                break
+            except Exception:
+                try:
+                    self.page.locator(fallback_selector).first.wait_for(state="visible", timeout=8000)
+                    iframe_visible = True
+                    break
+                except Exception:
+                    pass
+        if not iframe_visible:
+            self.page.locator(iframe_selector).first.wait_for(state="visible", timeout=45000)
+        # Espera dinámica: garantizar que el gráfico/iframe está renderizado al 100% antes del screenshot
+        try:
+            self.page.locator("iframe[src*='powerbi'], iframe[src*='PowerBI']").first.wait_for(state="visible", timeout=10000)
+            self.page.wait_for_timeout(MEDIUM_WAIT)
+        except Exception:
+            self.page.wait_for_timeout(MEDIUM_WAIT)
+        if take_screenshot and screenshot_name:
+            self.take_screenshot(screenshot_name)
+
+    def navigate_to_reporte_rejillas_impr1057(self, base_url: str, take_screenshot: bool = False, screenshot_name: str = None):
+        """
+        Navega al Reporte de Rejillas de Evaluación. URL: {base_url}/reportRejillaEvaluacion
+        Espera dinámica (wait_for_selector) hasta que la tabla esté renderizada al 100%.
+        """
+        url = f"{base_url.rstrip('/')}/reportRejillaEvaluacion"
+        self.page.goto(url, wait_until="domcontentloaded", timeout=20000)
+        try:
+            self.page.wait_for_load_state("networkidle", timeout=15000)
+        except Exception:
+            self.page.wait_for_load_state("load", timeout=12000)
+        table_selector = "table, [role='table'], [class*='table'], [class*='rejilla'], [class*='grid']"
+        try:
+            self.page.locator(table_selector).first.wait_for(state="visible", timeout=15000)
+        except Exception:
+            self.page.locator("main, [role='main'], .report-content").first.wait_for(state="visible", timeout=10000)
+        self.page.wait_for_timeout(MEDIUM_WAIT)
+        if take_screenshot and screenshot_name:
+            self.take_screenshot(screenshot_name)
 

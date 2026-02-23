@@ -1,6 +1,6 @@
 # Framework de testing
 pytest==7.4.3
-pytest-html==4.1.1
+pytest-html==4.1.1  # Reporte HTML con soporte para extras (screenshots embebidos; base64 es stdlib)
 pytest-xdist==3.5.0  # Para ejecución en paralelo
 pytest-timeout==2.2.0  # Para timeouts en pruebas
 pytest-playwright==0.4.3  # Plugin de Playwright para pytest

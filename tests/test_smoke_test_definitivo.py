@@ -8,7 +8,7 @@ import time
 from playwright.sync_api import Page, TimeoutError as PlaywrightTimeoutError
 from pages.login_page import LoginPage
 from pages.reports_page import ReportsPage
-from config.settings import SCREENSHOTS_DIR, TIMEOUT_LONG, TIMEOUT_MEDIUM
+from config.settings import SCREENSHOTS_DIR, TIMEOUT_LONG, TIMEOUT_MEDIUM, get_screenshot_folder_name
 
 
 @pytest.mark.smoke
@@ -86,8 +86,9 @@ class TestSmokeTestDefinitivo:
         platform_url = env_urls["platform_url"]
         platform_login_url = env_urls["platform_login_url"]
         
-        # Crear directorio de screenshots específico para este usuario
-        screenshots_user_dir = os.path.join(SCREENSHOTS_DIR, user_key)
+        # Crear directorio de screenshots (carpeta: profesor, rector, coordinador)
+        folder_name = get_screenshot_folder_name(user_key) or user_key
+        screenshots_user_dir = os.path.join(SCREENSHOTS_DIR, folder_name)
         os.makedirs(screenshots_user_dir, exist_ok=True)
         
         # Configurar directorio de screenshots en los page objects
@@ -95,7 +96,7 @@ class TestSmokeTestDefinitivo:
         login_page.set_screenshot_dir(screenshots_user_dir)
         
         print(f"\n{'='*80}")
-        print(f"🔥 SMOKE TEST: {nombre_perfil} ({user_key})")
+        print(f"🔥 SMOKE TEST: {nombre_perfil} (carpeta '{folder_name}')")
         print(f"{'='*80}")
         print(f"   Usuario: {actual_username}")
         print(f"   Ambiente: {environment.upper()}")
@@ -123,7 +124,8 @@ class TestSmokeTestDefinitivo:
                 user["password"],
                 login_url=platform_login_url,
                 handle_captcha=True,
-                take_screenshot_on_login=True
+                take_screenshot_on_login=True,
+                user_key=user_key
             )
             
             login_duration = time.time() - login_start_time

@@ -2,48 +2,106 @@
 Clase base con métodos comunes para interactuar con las páginas
 Todos los page objects heredan de esta clase para tener acceso a funciones básicas
 """
-from playwright.sync_api import Page, expect
-from config.settings import TIMEOUT, SCREENSHOTS_DIR, SHORT_WAIT, MEDIUM_WAIT
+import re
 import os
+from playwright.sync_api import Page, expect
+
+from config.settings import TIMEOUT, SCREENSHOTS_DIR, SHORT_WAIT, MEDIUM_WAIT, get_screenshot_folder_name
+
+
+def _sanitize_dir_name(name: str, max_len: int = 50) -> str:
+    """Sanitiza un nombre para usarlo como directorio o archivo."""
+    if not name:
+        return ""
+    clean = re.sub(r"[^\w\s-]", "", str(name))
+    clean = clean.replace(" ", "_").replace("/", "_").replace("\\", "_").strip()
+    return clean[:max_len] if clean else ""
 
 
 class BasePage:
     """
     Clase base que contiene métodos comunes para todas las páginas
     """
-    
+
     def __init__(self, page: Page):
         """
         Inicializa la página base
-        
+
         Args:
             page: Objeto page de Playwright
         """
         self.page = page
         self.timeout = TIMEOUT
-        self._screenshot_dir = SCREENSHOTS_DIR  # Directorio por defecto
-        self._screenshot_subdirs = []  # Subdirectorios (ej: [usuario, calendario])
-    
+        # Siempre bajo config.settings.SCREENSHOTS_DIR; estructura [usuario]/[calendario_o_sistema]
+        self._screenshot_dir = SCREENSHOTS_DIR
+        self._screenshot_subdirs = []  # Compatibilidad con tests que usan set_screenshot_dir + subdirs
+        self._screenshot_context = None  # (usuario, calendario_o_sistema) preferido
+        self._evidence_base_override = None  # Opcional: base para ticket IMPR-1057 (evidencias/IMPR-1057)
+
+    def set_screenshot_context(self, usuario: str, calendario_o_sistema: str = "sistema"):
+        """
+        Establece el contexto de screenshots según la jerarquía obligatoria.
+        Ruta final: SCREENSHOTS_DIR / [nombre_carpeta] / [calendario_o_sistema] / [nombre].png
+        El nombre de carpeta se resuelve con get_screenshot_folder_name (ej. cristian → profesor).
+
+        Args:
+            usuario: Identificador de usuario (user_key; ej. cristian, rector_torres).
+            calendario_o_sistema: Subcarpeta "sistema" o nombre de calendario.
+        """
+        folder_name = get_screenshot_folder_name(usuario) or usuario
+        usuario_clean = _sanitize_dir_name(folder_name)
+        cal_clean = _sanitize_dir_name(calendario_o_sistema) or "sistema"
+        self._screenshot_context = (usuario_clean, cal_clean)
+
     def set_screenshot_dir(self, directory: str):
         """
-        Establece el directorio personalizado para screenshots
-        
+        Establece el directorio base para screenshots (compatibilidad).
+        Debe ser una ruta bajo config.settings.SCREENSHOTS_DIR (ej. SCREENSHOTS_DIR / user_key).
+
         Args:
-            directory: Ruta del directorio para screenshots
+            directory: Ruta bajo SCREENSHOTS_DIR (ej. os.path.join(SCREENSHOTS_DIR, user_key))
         """
         self._screenshot_dir = directory
+        self._screenshot_context = None  # Desactivar context para usar dir + subdirs
         os.makedirs(directory, exist_ok=True)
-    
+
     def set_screenshot_subdirs(self, subdirs: list):
         """
-        Establece subdirectorios para organizar screenshots jerárquicamente
-        Ejemplo: [usuario, calendario] -> reports/screenshots/usuario/calendario/
-        
+        Establece subdirectorios (compatibilidad). Ej.: [calendario] o ["sistema"].
+
         Args:
-            subdirs: Lista de nombres de subdirectorios
+            subdirs: Lista de nombres (ej. [calendario_sanitized] o ["sistema"])
         """
         self._screenshot_subdirs = subdirs if isinstance(subdirs, list) else []
-    
+
+    def set_evidence_base_override(self, base_path: str):
+        """
+        Override de la base para evidencias (ej. ticket IMPR-1057: evidencias/IMPR-1057).
+        La ruta final será base_path / [usuario] / [calendario_o_sistema] / [nombre].png
+        """
+        self._evidence_base_override = base_path
+
+    def get_screenshot_path(self, filename: str, subdir: str = "sistema") -> str:
+        """
+        Devuelve la ruta absoluta donde se guardaría un screenshot (siempre absoluta desde raíz del proyecto).
+        Estructura: evidencias/IMPR-1057/profesor/[ciclo]/ cuando hay override activo.
+        """
+        base_dir = getattr(self, "_evidence_base_override", None) or SCREENSHOTS_DIR
+        if base_dir and not os.path.isabs(base_dir):
+            base_dir = os.path.abspath(base_dir)
+        if getattr(self, "_evidence_base_override", None):
+            usuario = "profesor"
+            calendario_o_sistema = getattr(self, "_screenshot_context", (None, subdir))[1] or subdir
+        elif getattr(self, "_screenshot_context", None):
+            usuario, calendario_o_sistema = self._screenshot_context
+        else:
+            usuario, calendario_o_sistema = "sistema", subdir
+        dir_path = os.path.join(base_dir, usuario, calendario_o_sistema)
+        name = _sanitize_dir_name(filename) or "screenshot"
+        if not name.endswith(".png"):
+            name = f"{name}.png"
+        return os.path.join(dir_path, name)
+
     def _wait_for_page_load(self, timeout_networkidle: int = 15000, timeout_load: int = 10000, timeout_dom: int = 5000):
         """
         Helper method para esperar a que la página cargue con múltiples estrategias
@@ -189,92 +247,53 @@ class BasePage:
     
     def take_screenshot(self, filename: str, force_sistema_dir: bool = False):
         """
-        Toma un screenshot con nombre corto y claro
-        Soporta estructura jerárquica estricta: [prueba]/screenshots/[usuario]/[calendario]/[modulo].png
-        
-        REGLA DE ORO: 
-        - Si hay calendario activo: [usuario]/[calendario]/[modulo].png
-        - Si NO hay calendario activo: [usuario]/sistema/[tipo].png
-        - NUNCA en la raíz de screenshots
-        
+        Toma un screenshot respetando SCREENSHOTS_DIR y la jerarquía [usuario]/[calendario_o_sistema].
+
+        - Path: siempre bajo config.settings.SCREENSHOTS_DIR.
+        - Estructura: SCREENSHOTS_DIR / [usuario] / [calendario_o_sistema] / [nombre].png
+        - NUNCA guardar en la raíz de screenshots.
+
         Args:
-            filename: Nombre del archivo (sin extensión .png, se agrega automáticamente)
-                     Se limita a 50 caracteres para mantener nombres cortos
-            force_sistema_dir: Si True, fuerza guardar en [usuario]/sistema/ (para CAPTCHA, debug, etc.)
-        
+            filename: Nombre del archivo (sin extensión .png, se agrega automáticamente). Máx. 50 caracteres.
+            force_sistema_dir: Si True, usa "sistema" como segundo nivel cuando se usa dir+subdirs.
+
         Returns:
-            Ruta del screenshot o None si falla
+            Ruta del screenshot o None si falla.
         """
         try:
-            # Usar directorio personalizado si está configurado
-            screenshot_dir = getattr(self, '_screenshot_dir', SCREENSHOTS_DIR)
-            
-            # Agregar subdirectorios si están configurados (estructura: [usuario]/[calendario])
-            subdirs = getattr(self, '_screenshot_subdirs', [])
-            
-            # REGLA DE ORO: Si no hay calendario activo o se fuerza sistema, usar carpeta "sistema"
-            if force_sistema_dir or not subdirs:
-                # Si no hay subdirectorios (no hay calendario activo), usar carpeta "sistema"
-                # Esto es para capturas especiales: CAPTCHA, debug, login, etc.
-                subdirs = ["sistema"]
-            
-            if subdirs:
-                # Sanitizar nombres de subdirectorios
-                sanitized_subdirs = []
+            base_dir = getattr(self, "_evidence_base_override", None) or SCREENSHOTS_DIR
+            if base_dir and not os.path.isabs(base_dir):
+                base_dir = os.path.abspath(base_dir)
+            # Preferir contexto explícito (bajo base_dir: SCREENSHOTS_DIR o evidencias/IMPR-1057)
+            if getattr(self, "_screenshot_context", None):
+                usuario, calendario_o_sistema = self._screenshot_context
+                screenshot_dir = os.path.join(base_dir, usuario, calendario_o_sistema)
+            else:
+                # Compatibilidad: directorio + subdirs (debe haberse construido desde SCREENSHOTS_DIR)
+                screenshot_dir = getattr(self, "_screenshot_dir", base_dir)
+                subdirs = getattr(self, "_screenshot_subdirs", [])
+                if force_sistema_dir or not subdirs:
+                    subdirs = ["sistema"]
                 for subdir in subdirs:
                     if subdir:
-                        # Limpiar y sanitizar nombre de carpeta
-                        import re
-                        clean_subdir = re.sub(r'[^\w\s-]', '', str(subdir))  # Solo alfanuméricos, espacios y guiones
-                        clean_subdir = clean_subdir.replace(" ", "_").replace("/", "_").replace("\\", "_")
-                        clean_subdir = clean_subdir[:50]  # Limitar longitud
-                        if clean_subdir:  # Solo agregar si no está vacío
-                            sanitized_subdirs.append(clean_subdir)
-                
-                # Construir ruta completa con subdirectorios
-                for subdir in sanitized_subdirs:
-                    screenshot_dir = os.path.join(screenshot_dir, subdir)
-            
-            # Asegurar que el directorio existe (crear todas las carpetas necesarias)
+                        subdir_clean = _sanitize_dir_name(subdir)
+                        if subdir_clean:
+                            screenshot_dir = os.path.join(screenshot_dir, subdir_clean)
+
             os.makedirs(screenshot_dir, exist_ok=True)
-            print(f"📁 Directorio de screenshots: {screenshot_dir}")
-            
-            # Limpiar y limitar nombre del archivo
-            filename_clean = filename.replace(" ", "_").replace("/", "_").replace("\\", "_")
-            # Limitar a 50 caracteres
-            if len(filename_clean) > 50:
-                filename_clean = filename_clean[:50]
-            
-            if not filename_clean.endswith('.png'):
+
+            filename_clean = _sanitize_dir_name(filename) or "screenshot"
+            if not filename_clean.endswith(".png"):
                 filename_clean = f"{filename_clean}.png"
-            
+
             screenshot_path = os.path.join(screenshot_dir, filename_clean)
-            print(f"📸 Intentando tomar screenshot: {screenshot_path}")
-            
-            # Verificar que la página no esté cerrada
             if self.page.is_closed():
-                print(f"❌ ERROR: Página cerrada - No se puede tomar screenshot: {filename_clean}")
                 return None
-            
-            # Tomar screenshot
-            print(f"📸 Ejecutando page.screenshot()...")
             self.page.screenshot(path=screenshot_path, full_page=True)
-            print(f"✅ Screenshot tomado, verificando archivo...")
-            
-            # Verificar que el archivo se creó
             if os.path.exists(screenshot_path):
-                file_size = os.path.getsize(screenshot_path)
-                print(f"✅ Screenshot GUARDADO: {filename_clean} ({file_size} bytes) en {screenshot_path}")
                 return screenshot_path
-            else:
-                print(f"❌ ERROR: Screenshot NO se creó - {filename_clean}")
-                print(f"   Ruta esperada: {screenshot_path}")
-                return None
-        except Exception as e:
-            # Mostrar el error para debug
-            print(f"❌ ERROR CRÍTICO al tomar screenshot '{filename}': {str(e)}")
-            import traceback
-            traceback.print_exc()
+            return None
+        except Exception:
             return None
     
     def wait_for_network_idle(self, timeout: int = None):

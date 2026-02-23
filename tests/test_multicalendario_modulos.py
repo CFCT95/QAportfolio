@@ -7,7 +7,7 @@ import os
 from playwright.sync_api import Page
 from pages.login_page import LoginPage
 from pages.reports_page import ReportsPage
-from config.settings import SCREENSHOTS_DIR
+from config.settings import SCREENSHOTS_DIR, get_screenshot_folder_name
 from utils.calendar_helper import sanitize_calendar_name, validate_calendar_change
 from utils.module_detector import get_available_modules
 
@@ -62,18 +62,18 @@ class TestMulticalendarioModulos:
         login_page = LoginPage(page)
         reports_page = ReportsPage(page)
         
-        # Crear directorio base para este usuario en la estructura de ejecución
-        # Estructura: reports/ejecuciones/[prueba]/screenshots/[usuario]/
-        screenshots_user_dir = os.path.join(SCREENSHOTS_DIR, user_key)
+        # Crear directorio base para este usuario (carpeta: profesor, rector, coordinador)
+        folder_name = get_screenshot_folder_name(user_key) or user_key
+        screenshots_user_dir = os.path.join(SCREENSHOTS_DIR, folder_name)
         os.makedirs(screenshots_user_dir, exist_ok=True)
         
         # Variable para rastrear el calendario actual
         current_calendar = None
         
-        print(f"   📁 Estructura de evidencias: reports/ejecuciones/{os.getenv('EJECUCION_NAME', 'prueba#1')}/screenshots/{user_key}/")
+        print(f"   📁 Estructura de evidencias: {SCREENSHOTS_DIR}/")
         
         print(f"\n{'='*80}")
-        print(f"📅 NAVEGACIÓN MULTICALENDARIO: {user_key}")
+        print(f"📅 NAVEGACIÓN MULTICALENDARIO: {user_key} (carpeta '{folder_name}')")
         print(f"{'='*80}")
         print(f"   Usuario: {user['username']}")
         print(f"   Ambiente: {environment.upper()}")
@@ -98,7 +98,8 @@ class TestMulticalendarioModulos:
                 user["password"],
                 login_url=platform_login_url,
                 handle_captcha=True,
-                take_screenshot_on_login=False
+                take_screenshot_on_login=False,
+                user_key=user_key
             )
             
             # Verificar login exitoso con espera flexible
@@ -178,16 +179,8 @@ class TestMulticalendarioModulos:
             print(f"   → Esperando carga completa de reportes...")
             page.wait_for_timeout(3000)  # Espera adicional para que el dropdown aparezca
             
-            # Tomar screenshot de debug para ver el estado de la página
-            # Guardar en [usuario]/sistema/ ya que aún no hay calendario activo
-            try:
-                sistema_dir = os.path.join(screenshots_user_dir, "sistema")
-                os.makedirs(sistema_dir, exist_ok=True)
-                debug_screenshot = os.path.join(sistema_dir, "05_debug_pagina_reportes.png")
-                page.screenshot(path=debug_screenshot, full_page=True)
-                print(f"   📸 Screenshot de debug guardado en sistema/: 05_debug_pagina_reportes.png")
-            except Exception:
-                pass
+            # Política estricta: No screenshots de debug
+            # Solo capturas con propósito de negocio
             
             # Intentar múltiples veces obtener calendarios
             max_intentos = 3
@@ -290,7 +283,7 @@ class TestMulticalendarioModulos:
                 current_calendar = calendar_sanitized
                 
                 # Configurar subdirectorio para screenshots: usuario/calendario
-                # Estructura final: reports/ejecuciones/[prueba]/screenshots/[usuario]/[calendario]/
+                # Estructura final: SCREENSHOTS_DIR / [user_key] / [calendario]
                 reports_page.set_screenshot_dir(screenshots_user_dir)
                 reports_page.set_screenshot_subdirs([calendar_sanitized])
                 
