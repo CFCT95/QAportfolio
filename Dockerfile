@@ -71,18 +71,12 @@ COPY . .
 RUN mkdir -p reports/screenshots && \
     mkdir -p logs
 
-# Script de entrada
-COPY scripts/docker-entrypoint.sh /usr/local/bin/
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh
-
 # Usuario no-root para seguridad
 RUN useradd -m -u 1000 qauser && \
     chown -R qauser:qauser /app
 USER qauser
 
-# Punto de entrada
-ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
-
-# Comando por defecto (puede ser sobrescrito)
-CMD ["help"]
+# Primera entrega: IMPR-1057 (docente - Reporte Académico y Rejillas)
+ENTRYPOINT ["/bin/bash", "-c", "cd /app && exec ./scripts/ejecutar_IMPR-1057.sh \"$@\"", "--"]
+CMD []
 
