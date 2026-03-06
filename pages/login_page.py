@@ -87,6 +87,20 @@ class LoginPage(BasePage):
         super().__init__(page)
         self.page = page
 
+    def _is_target_usable(self) -> bool:
+        """
+        Comprueba si la página y el contexto siguen abiertos.
+        Evita TargetClosedError al llamar clear_cookies() o navigate en reintentos.
+        """
+        try:
+            if self.page.is_closed():
+                return False
+            # Acceder al context puede lanzar si browser/context ya están cerrados
+            _ = self.page.context
+            return True
+        except Exception:
+            return False
+
     def _human_delay(self, min_sec: float = 2, max_sec: float = 5):
         """Retardo aleatorio entre 2 y 5 segundos para simular comportamiento humano."""
         delay_ms = int(random.uniform(min_sec, max_sec) * 1000)
@@ -201,8 +215,11 @@ class LoginPage(BasePage):
         return False
 
     def save_storage_state(self) -> bool:
-        """Guarda el estado de almacenamiento (cookies/session) en AUTH_STATE_PATH para bypass en próximas ejecuciones."""
+        """Guarda el estado de almacenamiento (cookies/session) en AUTH_STATE_PATH para autorreparación y próximas ejecuciones."""
         try:
+            auth_dir = os.path.dirname(AUTH_STATE_PATH)
+            if auth_dir:
+                os.makedirs(auth_dir, exist_ok=True)
             self.page.context.storage_state(path=AUTH_STATE_PATH)
             return True
         except Exception:
@@ -328,11 +345,29 @@ class LoginPage(BasePage):
 
     def handle_captcha(self, max_attempts: int = 3) -> bool:
         """
-        No buscar el checkbox inmediatamente. Fase de reconocimiento (mouse por pantalla de login),
-        luego intentos de clic humano con presión 150-300ms.
+        HEADLESS: si hay CAPTCHA se hace skip del test (no fail) para no bloquear la cuenta.
+        Con navegador visible: se espera hasta 120s a que el usuario resuelva el CAPTCHA y se continúa.
         """
-        if not self.is_captcha_present():
-            return True
+        if self.is_captcha_present():
+            if HEADLESS:
+                msg = (
+                    "CAPTCHA en headless. Ejecute HEADLESS=false y vuelva a correr el test para resolver el CAPTCHA "
+                    "y generar auth.json; luego los siguientes runs en headless usarán bypass sin CAPTCHA."
+                )
+                print(msg)
+                if pytest is not None:
+                    pytest.skip(msg)
+                raise RuntimeError("CAPTCHA bloqueante. " + msg)
+            # Navegador visible: esperar a que el usuario resuelva el CAPTCHA (hasta 120s)
+            print("CAPTCHA detectado. Resuélvelo manualmente en el navegador (esperando hasta 120s).")
+            for _ in range(24):
+                self.page.wait_for_timeout(5000)
+                if not self.is_captcha_present():
+                    print("CAPTCHA resuelto; continuando.")
+                    return True
+            msg = "CAPTCHA no resuelto en 120s. Vuelva a ejecutar y resuélvelo a tiempo."
+            print(msg)
+            raise RuntimeError(msg)
         for attempt in range(1, max_attempts + 1):
             self._human_delay(2, 5)
             self._recognition_phase_login_screen(num_moves=random.randint(2, 4))
@@ -347,7 +382,12 @@ class LoginPage(BasePage):
             self.page.wait_for_timeout(int(random.uniform(1500, 3000)))
         if not self.is_captcha_present():
             return True
-        raise RuntimeError("CAPTCHA bloqueante tras intentos automáticos.")
+        msg = (
+            "CAPTCHA detectado. Si estás en modo HEADLESS=false, resuélvelo manualmente. "
+            "En HEADLESS, intenta reiniciar la IP o esperar 5 minutos."
+        )
+        print(msg)
+        raise RuntimeError("CAPTCHA bloqueante tras intentos automáticos. " + msg)
     
     def is_captcha_error(self) -> bool:
         """
@@ -368,73 +408,105 @@ class LoginPage(BasePage):
         except Exception:
             return False
     
+    def _type_like_human(self, locator, text: str):
+        """Simula escritura humana: focus, clear, type con delay aleatorio (evasión de bots)."""
+        try:
+            locator.click()
+            self.page.wait_for_timeout(random.randint(100, 300))
+            locator.clear()
+            self.page.wait_for_timeout(random.randint(50, 150))
+            self.page.keyboard.type(text, delay=random.randint(50, 150))
+        except Exception:
+            locator.fill(text)
+
     def enter_username(self, username: str):
         """
-        Ingresa el nombre de usuario con manejo robusto de errores
-        
-        Args:
-            username: Nombre de usuario
+        Ingresa el nombre de usuario con manejo robusto de errores.
+        Espera aleatoria previa y escritura tipo humano (keyboard.type con delay) para evasión de bots.
         """
-        # Esperar primero a que la página esté lista con múltiples estrategias
-        max_retries = 3
-        for attempt in range(max_retries):
-            try:
-                # Intentar networkidle primero
-                self.page.wait_for_load_state("networkidle", timeout=10000)
-                break
-            except Exception:
+        time.sleep(random.uniform(1, 3))
+        # Esperar a que la página esté lista (Identity es SPA y puede tardar en renderizar)
+        try:
+            if "identity" in (self.page.url or ""):
+                self.page.wait_for_load_state("domcontentloaded", timeout=15000)
+                self.page.wait_for_timeout(2000)  # Dar tiempo al JS del identity server
+            max_retries = 3
+            for attempt in range(max_retries):
                 try:
-                    # Fallback a domcontentloaded
-                    self.page.wait_for_load_state("domcontentloaded", timeout=5000)
+                    self.page.wait_for_load_state("networkidle", timeout=10000)
                     break
                 except Exception:
-                    if attempt == max_retries - 1:
-                        # Último intento: esperar un poco y continuar
-                        self.page.wait_for_timeout(MEDIUM_WAIT)
+                    try:
+                        self.page.wait_for_load_state("domcontentloaded", timeout=5000)
+                        break
+                    except Exception:
+                        if attempt == max_retries - 1:
+                            try:
+                                self.page.wait_for_timeout(MEDIUM_WAIT)
+                            except Exception:
+                                pass
+        except BaseException:
+            pass  # No bloquear si la página está cerrada o hay timeout; intentar rellenar igual
         
-        # Identity (identity.im-prove.co) y Platform: por placeholder/label primero, luego IDs
-        try:
-            loc = self.page.get_by_placeholder("Nombre de usuario").or_(self.page.get_by_placeholder("Username")).first
-            if loc.is_visible(timeout=3000):
-                loc.clear()
-                loc.fill(username)
-                if loc.input_value() == username:
-                    return
-        except Exception:
-            pass
-        try:
-            loc = self.page.get_by_label("Nombre de usuario").or_(self.page.get_by_label("Username")).first
-            if loc.is_visible(timeout=2000):
-                loc.clear()
-                loc.fill(username)
-                if loc.input_value() == username:
-                    return
-        except Exception:
-            pass
+        # Identity (identity.im-prove.co) y Platform: placeholder/label primero, luego IDs y names
+        placeholders = ["Nombre de usuario", "Username", "Usuario", "Email", "Correo electrónico", "User name"]
+        for ph in placeholders:
+            try:
+                loc = self.page.get_by_placeholder(ph).first
+                if loc.is_visible(timeout=2000):
+                    self._type_like_human(loc, username)
+                    if loc.input_value() == username:
+                        return
+            except Exception:
+                continue
+        for label_text in ["Nombre de usuario", "Username", "Usuario", "Email"]:
+            try:
+                loc = self.page.get_by_label(label_text).first
+                if loc.is_visible(timeout=2000):
+                    self._type_like_human(loc, username)
+                    if loc.input_value() == username:
+                        return
+            except Exception:
+                continue
+        # IdentityServer / OAuth suele usar name="Username" (U mayúscula) o Input.Username
         selectors = [
-            "#id_username",
+            "input[name='Username']",
             "input[name='username']",
+            "#Username",
+            "#username",
+            "input[id='Username']",
+            "#id_username",
+            "input[name='Input.Username']",
+            "input[type='email']",
             "input[type='text'][name='username']",
             "input.mdc-text-field__input[name='username']",
             "input[autocomplete='username']",
+            "input[autocomplete='email']",
+            "#root input[type='text']",
+            "#root input[type='email']",
         ]
         for selector in selectors:
             try:
-                # Esperar a que el elemento esté visible y sea interactuable
                 element = self.page.locator(selector).first
-                element.wait_for(state="visible", timeout=10000)
-                
-                # Verificar que el elemento esté realmente visible y habilitado
+                element.wait_for(state="visible", timeout=8000)
                 if element.is_visible() and element.is_enabled():
-                    # Limpiar el campo primero
-                    element.clear()
-                    # Llenar el campo
-                    element.fill(username)
-                    # Verificar que se ingresó correctamente
+                    self._type_like_human(element, username)
                     if element.input_value() == username:
                         return
             except Exception:
                 continue
+
+        # Fallback: primer textbox (Identity/SPA dentro de #root)
+        try:
+            if "identity" in (self.page.url or ""):
+                self.page.wait_for_selector("#root input, form input[type='text'], form input[type='email']", timeout=8000, state="visible")
+            textbox = self.page.get_by_role("textbox").first
+            if textbox.is_visible(timeout=3000):
+                self._type_like_human(textbox, username)
+                if textbox.input_value() == username:
+                    return
+        except Exception:
+            pass
         
         try:
             self.take_screenshot("error_campo_usuario_no_encontrado")
@@ -448,23 +520,20 @@ class LoginPage(BasePage):
     
     def enter_password(self, password: str):
         """
-        Ingresa la contraseña
-        
-        Args:
-            password: Contraseña
+        Ingresa la contraseña. Espera aleatoria y escritura tipo humano (evasión de bots).
         """
-        # Identity (identity.im-prove.co) y Platform: placeholder/label primero
+        time.sleep(random.uniform(1, 3))
         try:
             loc = self.page.get_by_placeholder("Contraseña").or_(self.page.get_by_placeholder("Password")).first
             if loc.is_visible(timeout=3000):
-                loc.fill(password)
+                self._type_like_human(loc, password)
                 return
         except Exception:
             pass
         try:
             loc = self.page.get_by_label("Contraseña").or_(self.page.get_by_label("Password")).first
             if loc.is_visible(timeout=2000):
-                loc.fill(password)
+                self._type_like_human(loc, password)
                 return
         except Exception:
             pass
@@ -475,10 +544,11 @@ class LoginPage(BasePage):
         ]
         for selector in selectors:
             try:
-                # Esperar a que el elemento esté visible
                 self.page.wait_for_selector(selector, timeout=10000, state="visible")
-                self.fill(selector, password)
-                return
+                loc = self.page.locator(selector).first
+                if loc.is_visible(timeout=2000):
+                    self._type_like_human(loc, password)
+                    return
             except Exception:
                 continue
         
@@ -536,7 +606,7 @@ class LoginPage(BasePage):
             self.set_screenshot_context(user_key or user_clean, "sistema")
         return self.take_screenshot(filename, force_sistema_dir=True)
     
-    def login(self, username: str, password: str, login_url: str = None, handle_captcha: bool = True, take_screenshot_on_login: bool = True, user_key: str = None, dashboard_url: str = None, expected_session_text: str = None):
+    def login(self, username: str, password: str, login_url: str = None, handle_captcha: bool = True, take_screenshot_on_login: bool = True, user_key: str = None, dashboard_url: str = None, expected_session_text: str = None, skip_initial_navigation: bool = False):
         """
         Inicia sesión en la plataforma. Bypass prioridad 1: si auth.json existe, ir directo al
         dashboard y verificar sesión con expected_session_text (ej. nombre del docente); solo si
@@ -571,26 +641,53 @@ class LoginPage(BasePage):
         for identity_attempt in range(3):
             try:
                 if identity_attempt > 0:
-                    self.page.context.clear_cookies()
-                    self.page.goto(login_url_used, wait_until="domcontentloaded", timeout=20000)
+                    _err = str(last_error or "").lower()
+                    if last_error and ("closed" in _err or "cerrado" in _err or "target" in _err):
+                        raise last_error
+                    # Validación de estado: no intentar clear_cookies ni goto si el target ya está cerrado
+                    if not self._is_target_usable():
+                        raise last_error or RuntimeError(
+                            "Contexto o página del navegador cerrados; no se puede reintentar el login."
+                        )
+                    try:
+                        self.page.context.clear_cookies()
+                        self.page.goto(login_url_used, wait_until="domcontentloaded", timeout=20000)
+                    except Exception as retry_exc:
+                        _retry = str(retry_exc).lower()
+                        if "closed" in _retry or "cerrado" in _retry or "target" in _retry:
+                            raise last_error or retry_exc
+                        raise
                     try:
                         self.page.wait_for_load_state("networkidle", timeout=15000)
                     except Exception:
-                        self.page.wait_for_load_state("load", timeout=10000)
+                        try:
+                            self.page.wait_for_load_state("load", timeout=10000)
+                        except Exception:
+                            pass
                     try:
                         self.take_screenshot_with_user("pagina_login", username, user_key=user_key)
                     except Exception:
                         pass
                 else:
-                    if login_url:
-                        self.navigate_to(login_url, take_screenshot=False)
-                        self._wait_for_page_load(timeout_networkidle=12000, timeout_load=10000, timeout_dom=6000)
-                    else:
-                        self.navigate()
+                    if not self._is_target_usable():
+                        raise RuntimeError(
+                            "La página o el contexto del navegador están cerrados; no se puede continuar el login."
+                        )
                     try:
-                        self.page.wait_for_load_state("networkidle", timeout=15000)
+                        current_url = (self.page.url or "")
                     except Exception:
-                        self.page.wait_for_load_state("load", timeout=10000)
+                        current_url = ""
+                    need_nav = not skip_initial_navigation or "/login" not in current_url
+                    if need_nav:
+                        if login_url:
+                            self.navigate_to(login_url, take_screenshot=False)
+                            self._wait_for_page_load(timeout_networkidle=12000, timeout_load=10000, timeout_dom=6000)
+                        else:
+                            self.navigate()
+                        try:
+                            self.page.wait_for_load_state("networkidle", timeout=15000)
+                        except Exception:
+                            self.page.wait_for_load_state("load", timeout=10000)
                     try:
                         self.take_screenshot_with_user("pagina_login", username, user_key=user_key)
                     except Exception:
@@ -626,8 +723,15 @@ class LoginPage(BasePage):
                     self.take_screenshot_with_user("error_durante_login", username, user_key=user_key)
                 except Exception:
                     pass
+                # No reintentar si fue CAPTCHA: detener tras primer avistamiento para preservar la cuenta QA
+                err_str = str(last_error or "").lower()
+                if "captcha" in err_str or "CAPTCHA" in str(last_error or ""):
+                    raise last_error
                 if identity_attempt < 2:
-                    self.page.wait_for_timeout(2000)
+                    try:
+                        self.page.wait_for_timeout(2000)
+                    except Exception:
+                        pass
 
         if not login_was_successful:
             self._write_debug_login_failure_report(login_url_used, username)

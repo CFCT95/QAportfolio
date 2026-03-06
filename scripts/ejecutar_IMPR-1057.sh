@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # =============================================================================
-# IMPR-1057: Limpieza, ejecución de tests (Reporte Académico + Rejillas).
+# IMPR-1057: Evidencias solo con los dos módulos iniciales (Reporte Académico + Rejillas).
 # Conserva auth.json y user-agent.txt. Requiere sesión previa en HEADLESS.
+# Uso: ./scripts/ejecutar_IMPR-1057.sh   o   BROWSER=chromium ./scripts/ejecutar_IMPR-1057.sh
 # =============================================================================
 set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$ROOT_DIR"
-export BROWSER="${BROWSER:-firefox}"
+# Chromium por defecto para que funcione sin instalar Firefox
+export BROWSER="${BROWSER:-chromium}"
 export ENVIRONMENT="${ENVIRONMENT:-qa}"
 
 # Preservar sesión
@@ -50,21 +52,30 @@ if ! "$PYTHON" -c "import playwright" 2>/dev/null; then
   "$PYTHON" -m playwright install chromium 2>/dev/null || true
   "$PYTHON" -m playwright install firefox 2>/dev/null || true
 fi
+# Si usamos Chromium, asegurar que esté instalado
+if [ "${BROWSER:-chromium}" = "chromium" ]; then
+  "$PYTHON" -m playwright install chromium 2>/dev/null || true
+fi
 
 export HEADLESS="${HEADLESS:-true}"
+# false = usar auth.json si existe (bypass); true = login completo en headless
+export IMPR_1057_HEADLESS_FRESH_LOGIN="${IMPR_1057_HEADLESS_FRESH_LOGIN:-false}"
 echo ""
-echo "IMPR-1057 — Tests (Reporte Académico + Rejillas)"
+echo "IMPR-1057 — Evidencias (Reporte Académico + Rejillas, solo 2 módulos)"
 echo "  Reporte: $REPORT_HTML"
 echo "  Evidencias: evidencias/IMPR-1057/profesor/[ciclo]/"
 echo "  Modo: HEADLESS=$HEADLESS"
 [ -f "evidencias/IMPR-1057/auth.json" ] && echo "  Sesión: auth.json presente" || echo "  Sesión: no hay auth.json (ejecute RUN_ME_FIRST.sh o setup_session.py)"
 echo ""
 
+BROWSER_NAME="${BROWSER:-chromium}"
+# --browser elige el motor; no usar -k para no deseleccionar el único test parametrizado
+EXIT=0
 "$PYTHON" -m pytest tests/test_matriz_profesor_completa.py -v -m impr_1057 --tb=short \
+  --browser="$BROWSER_NAME" \
   --html="$REPORT_HTML" \
-  --self-contained-html
-
-EXIT=$?
+  --self-contained-html \
+  || EXIT=$?
 echo ""
 if [ $EXIT -eq 0 ]; then
   echo "OK — Archivos generados:"

@@ -164,7 +164,11 @@ class BasePage:
         except Exception as e:
             # Si la página está cerrada, no podemos navegar
             if "closed" in str(e).lower() or "target" in str(e).lower():
-                raise Exception(f"No se puede navegar: página o contexto cerrado. URL: {url}")
+                raise Exception(
+                    "No se puede navegar: página o contexto cerrado. URL: {}. "
+                    "Solución: ejecute ./RUN_ME_FIRST.sh (login manual) para regenerar auth.json, "
+                    "o pruebe con HEADLESS=false.".format(url)
+                )
             raise
     
     def click(self, selector: str, timeout: int = None):

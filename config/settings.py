@@ -77,6 +77,7 @@ def get_environment_urls(env: str = "pro"):
             "main": f"{platform_url}/reports/teacher/factor/profesor",
             "reinforcement_monitoring": f"{platform_url}/reinforcementMonitoring",
             "evaluation_grid": f"{platform_url}/reportRejillaEvaluacion",
+            "progreso_contenidos": f"{platform_url}/reportProgresoContenidos",
             "fortalece": f"{platform_url}/fortalece",
             "contenidos": f"{platform_url}/contenidos",
             "masterclass": f"{platform_url}/masterclass",
@@ -178,8 +179,9 @@ SCREENSHOT_WAIT = int(os.getenv("SCREENSHOT_WAIT", "3000"))
 TIMEOUT_MEDIUM = int(os.getenv("TIMEOUT_MEDIUM", "15000"))   # 15 s
 TIMEOUT_LONG = int(os.getenv("TIMEOUT_LONG", "30000"))       # 30 s
 
-# Rutas de reportes
+# Rutas de reportes (QA puede usar /misc/ según la app)
 REPORTS_PATH = "/reports/teacher/factor/profesor"
+REPORTS_PATH_QA = os.getenv("REPORTS_PATH_QA", "/misc/reports/teacher/factor/profesor")
 
 # URLs de reportes (con compatibilidad para QA que usa /misc/)
 REPORTS_URLS = {
@@ -200,15 +202,17 @@ EJECUCION_ACTUAL_DIR = os.path.join(EVIDENCIAS_DIR, EJECUCION_NAME)
 os.makedirs(EJECUCION_ACTUAL_DIR, exist_ok=True)
 
 # Directorio de screenshots dentro de la ejecución actual
+# IMPR-1057 no usa esta subcarpeta: sus evidencias van a profesor/sistema y profesor/[ciclo]
 SCREENSHOTS_DIR = os.path.join(EJECUCION_ACTUAL_DIR, "screenshots")
-os.makedirs(SCREENSHOTS_DIR, exist_ok=True)
+if EJECUCION_NAME != "IMPR-1057":
+    os.makedirs(SCREENSHOTS_DIR, exist_ok=True)
 
 # Directorio para fallos
 FALLOS_DIR = os.path.join(EJECUCION_ACTUAL_DIR, "fallos")
 os.makedirs(FALLOS_DIR, exist_ok=True)
 
 # Ticket IMPR-1057: Evidencias docente (Reporte Académico + Reporte de Rejillas)
-# Ruta: evidencias/IMPR-1057/profesor/[ciclo]/reporte_academico.png | reporte_rejillas.png
+# Ruta: evidencias/IMPR-1057/profesor/[ciclo]/reporte_academico | reporte_rejillas | progreso_contenidos | prueba_resultado
 IMPR_1057_EVIDENCE_BASE = os.path.join(EVIDENCIAS_DIR, "IMPR-1057")
 os.makedirs(IMPR_1057_EVIDENCE_BASE, exist_ok=True)
 os.makedirs(os.path.join(IMPR_1057_EVIDENCE_BASE, "profesor"), exist_ok=True)

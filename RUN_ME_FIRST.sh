@@ -6,7 +6,8 @@
 set -e
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT_DIR"
-export BROWSER="${BROWSER:-firefox}"
+# Chromium por defecto para que funcione sin instalar Firefox
+export BROWSER="${BROWSER:-chromium}"
 export ENVIRONMENT="${ENVIRONMENT:-qa}"
 
 # Resolver Python (venv o python3; no usar 'python' que puede no existir)
@@ -74,9 +75,10 @@ fi
 if ! "$PYTHON" -c "import playwright" 2>/dev/null; then
   echo "      Instalando Playwright..."
   "$PIP" install -q playwright
-  "$PYTHON" -m playwright install chromium 2>/dev/null || true
-  "$PYTHON" -m playwright install firefox 2>/dev/null || true
 fi
+# Asegurar Chromium (navegador por defecto para IMPR-1057)
+echo "      Asegurando navegador Chromium..."
+"$PYTHON" -m playwright install chromium 2>/dev/null || true
 echo "      OK ($PYTHON)."
 echo ""
 

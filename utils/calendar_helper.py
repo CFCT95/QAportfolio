@@ -39,16 +39,30 @@ def _get_calendars_custom_dropdown(page: Page, timeout: int = 10000) -> List[Dic
     """
     Obtiene calendarios desde un dropdown custom (no <select>):
     localiza el trigger que muestra el valor actual, abre la lista y recoge las opciones visibles.
+
+    Cómo ver el selector en el navegador:
+    - Abre DevTools (F12) → pestaña "Elements" / "Inspector" (no Network).
+    - Clic derecho en el dropdown de calendario → "Inspeccionar".
+    - En el HTML verás tag, id, class, role (ej. role="combobox"), data-testid.
+    - Si añades un selector nuevo, ponlo en trigger_selectors o calendar_selectors en get_available_calendars.
     """
     calendars: List[Dict[str, str]] = []
     trigger = None
 
-    # 1) Buscar trigger: combobox, o elemento con texto tipo "2025 Calendario B"
+    # 1) Buscar trigger: combobox, botón, o contenedor con texto de calendario
     trigger_selectors = [
         "[role='combobox']",
         "button:has-text('Calendario')",
         "[class*='select']:has-text('Calendario')",
         "[class*='dropdown']:has-text('Calendario')",
+        "[class*='p-dropdown']",
+        "[class*='mat-select']",
+        "[class*='MuiSelect']",
+        "[class*='ant-select-selector']",
+        "[placeholder*='alendario']",
+        "[placeholder*='Año']",
+        "button:has-text('2025'), button:has-text('2024')",
+        "div[class*='select']:has-text('2025'), div[class*='select']:has-text('2024')",
     ]
     for sel in trigger_selectors:
         try:
@@ -62,16 +76,36 @@ def _get_calendars_custom_dropdown(page: Page, timeout: int = 10000) -> List[Dic
     # 2) Si no hay combobox/button, buscar cualquier elemento clickable con texto de calendario
     if trigger is None:
         try:
-            # Elemento que contenga "20XX Calendario X"
             for year in ["2025", "2024", "2026"]:
                 candidate = page.locator(f"text={year} Calendario").first
                 if candidate.is_visible(timeout=1500):
-                    # Asegurar que sea el contenedor clickable (no un hijo interno)
                     parent = candidate.locator("xpath=ancestor::button | ancestor::*[@role='combobox'] | ancestor::*[contains(@class,'select') or contains(@class,'dropdown')]").first
                     if parent.count() > 0 and parent.is_visible(timeout=1000):
                         trigger = parent
                     else:
                         trigger = candidate
+                    break
+        except Exception:
+            pass
+
+    # 3) Fallback: label "Calendario" o "Año lectivo" y el control asociado (hermano o siguiente)
+    if trigger is None:
+        try:
+            for label_text in ["Calendario", "Año lectivo", "Ciclo"]:
+                label_el = page.get_by_text(label_text, exact=False).first
+                if label_el.is_visible(timeout=1500):
+                    # Clic en el siguiente elemento interactivo (dropdown)
+                    parent = label_el.locator("xpath=..")
+                    for sel in ["button", "[role='combobox']", "[class*='select']", "[class*='dropdown']", "div[tabindex]"]:
+                        try:
+                            candidate = parent.locator(sel).first
+                            if candidate.is_visible(timeout=1000):
+                                trigger = candidate
+                                break
+                        except Exception:
+                            continue
+                    if trigger is None:
+                        trigger = label_el
                     break
         except Exception:
             pass
@@ -94,8 +128,12 @@ def _get_calendars_custom_dropdown(page: Page, timeout: int = 10000) -> List[Dic
         "[role='listbox'] li",
         "[class*='menu'] li",
         "[class*='dropdown'] li",
+        "[class*='p-dropdown-item']",
+        "[class*='mat-option']",
+        "[class*='MuiListItem']",
         "li:has-text('Calendario')",
         "div[class*='option']:has-text('Calendario')",
+        "span:has-text('2025'), span:has-text('2024')",
     ]
     for sel in option_selectors:
         try:
@@ -187,6 +225,17 @@ def get_available_calendars(page: Page, timeout: int = 10000) -> List[Dict[str, 
     Obtiene todos los calendarios disponibles en el dropdown.
     Prioridad: primero dropdown custom (clic + leer li/div), sin JS pesado que cause timeout.
     """
+    # 0) Breve espera a que el control de calendario esté en pantalla (max 3s)
+    try:
+        for sel in ["[role='combobox']", "text=Calendario", "text=2025", "select"]:
+            try:
+                page.locator(sel).first.wait_for(state="visible", timeout=min(800, timeout))
+                break
+            except Exception:
+                continue
+    except Exception:
+        pass
+
     # 1) Intentar primero dropdown custom: clic para desplegar y leer opciones del DOM (rápido, sin timeout de JS)
     calendars = _get_calendars_custom_dropdown(page, timeout=min(8000, timeout))
     if calendars:

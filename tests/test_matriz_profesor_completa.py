@@ -1,8 +1,9 @@
 """
-Ticket IMPR-1057: Pruebas automatizadas docente - Ingreso, Reporte Académico y Reporte de Rejillas.
-Alcance: únicamente "Reporte Académico" (PowerBI) y "Reporte de Rejillas de Evaluación".
-Evidencias: evidencias/IMPR-1057/profesor/[ciclo]/[modulo].png
-En modo Headless se requiere sesión previa: ejecutar scripts/setup_session.py primero.
+Ticket IMPR-1057: Evidencias docente — solo los dos módulos iniciales.
+- Reporte Académico (PowerBI)
+- Reporte de Rejillas de Evaluación
+Evidencias por ciclo: reporte_academico_EXITO.png, reporte_rejillas_EXITO.png en evidencias/IMPR-1057/profesor/[ciclo]/.
+En modo Headless se requiere sesión previa: ejecutar scripts/setup_session.py o RUN_ME_FIRST.sh.
 """
 import os
 import pytest
@@ -10,7 +11,7 @@ from playwright.sync_api import Page
 
 from pages.login_page import LoginPage
 from pages.reports_page import ReportsPage
-from config.settings import IMPR_1057_EVIDENCE_BASE, AUTH_STATE_PATH, HEADLESS
+from config.settings import IMPR_1057_EVIDENCE_BASE, HEADLESS
 from utils.calendar_helper import (
     get_available_calendars,
     get_calendars_sorted_most_recent_first,
@@ -21,11 +22,11 @@ from utils.calendar_helper import (
 
 USER_KEY_PROFESOR = "cristian_torres"
 
-# Módulos IMPR-1057: solo estos dos
+# Solo los dos módulos iniciales del ticket IMPR-1057
 MODULO_REPORTE_ACADEMICO = "Reporte Académico"
 MODULO_REPORTE_REJILLAS = "Reporte de Rejillas de Evaluación"
 
-# URLs específicas (no adivinación)
+# URLs específicas para los dos módulos
 URL_PATH_POWERBI = "/powerbi"
 URL_PATH_REJILLAS = "/reportRejillaEvaluacion"
 
@@ -47,55 +48,103 @@ def cleanup_evidencias_impr1057(request):
 @pytest.mark.qa
 @pytest.mark.smoke
 def test_impr1057_docente_ingreso_reportes(
-    page: Page,
+    page,
+    context,
     request,
     environment,
     env_urls,
     env_users,
 ):
     """
-    IMPR-1057: Login estable como docente, validación del selector de ciclos,
-    selección del año lectivo más reciente (sin A+B combinados), visita a
-    Reporte Académico y Reporte de Rejillas, evidencias en evidencias/IMPR-1057/profesor/[ciclo]/.
-    En Headless se exige auth.json; si no existe, fallar sin intentar login.
+    IMPR-1057: Login (o bypass si auth.json válido), selector de ciclos y dos módulos: Reporte Académico y Rejillas.
+    Evidencias: evidencias/IMPR-1057/profesor/[ciclo]/reporte_academico_EXITO.png, reporte_rejillas_EXITO.png.
+    Si auth.json no existe o está expirado, el test hace login automático con credenciales (env) y actualiza auth.json.
     """
-    # Forzado de bypass: Headless sin sesión → error inmediato (no intentar login con reCAPTCHA)
-    if HEADLESS:
-        auth_abs = os.path.abspath(AUTH_STATE_PATH or "")
-        if not os.path.isfile(auth_abs):
-            pytest.fail(
-                "Error: Ejecución Headless requiere sesión activa. Corra scripts/setup_session.py primero."
-            )
-
     user_key = USER_KEY_PROFESOR
     users_platform = env_users["platform"]
     if user_key not in users_platform:
         user_key = "cristian"
     user = users_platform[user_key]
-
-    login_page = LoginPage(page)
-    reports_page = ReportsPage(page)
-
     platform_url = env_urls["platform_url"]
     platform_login_url = env_urls["platform_login_url"]
+    from config.settings import REPORTS_PATH, REPORTS_PATH_QA
+    reports_path = REPORTS_PATH_QA if (environment or "").lower() == "qa" else REPORTS_PATH
+    reports_url = f"{platform_url.rstrip('/')}{reports_path}"
+    expected_session_text = user.get("username", "").split(".")[0] or "cristian"
+
+    # Verificar que el browser siga conectado antes de usar context (self-healing de infraestructura)
+    _browser = getattr(request.node, "_playwright_browser", None)
+    if _browser is not None and callable(getattr(_browser, "is_connected", None)) and not _browser.is_connected():
+        pytest.fail(
+            "Browser desconectado antes del test. Ejecute de nuevo: el fixture se relanzará en la siguiente ejecución."
+        )
+
+    # En HEADLESS crear una sola página desde context; luego intentar reports_url (bypass con auth.json).
+    if HEADLESS:
+        try:
+            page = context.new_page()
+        except BaseException as e:
+            pytest.fail(
+                "No se pudo crear página en HEADLESS (contexto cerrado). "
+                "Ejecute de nuevo el test o pruebe HEADLESS=false. Detalle: {}".format(e)
+            )
+        login_page = LoginPage(page)
+        reports_page = ReportsPage(page)
+    else:
+        page = request.getfixturevalue("page")
+        login_page = LoginPage(page)
+        reports_page = ReportsPage(page)
 
     # Una sola base de evidencias IMPR-1057: profesor/sistema (login, fallos) y profesor/[ciclo] (reportes)
     for obj in (login_page, reports_page):
         obj.set_evidence_base_override(IMPR_1057_EVIDENCE_BASE)
         obj.set_screenshot_context("profesor", "sistema")
 
-    from config.settings import REPORTS_PATH
-    reports_url = f"{platform_url.rstrip('/')}{REPORTS_PATH}"
-    expected_session_text = user.get("username", "").split(".")[0] or "cristian"
-
-    # --- Paso 1: Bypass primero — ir directo a reportes; si hay sesión no se carga la página de login ---
-    page.goto(reports_url, wait_until="domcontentloaded", timeout=30000)
+    # --- Paso 1: Intentar reports_url (con auth.json podemos aterrizar en reportes y saltar login)
+    initial_ok = True
     try:
-        page.wait_for_load_state("networkidle", timeout=12000)
-    except Exception:
-        page.wait_for_load_state("load", timeout=10000)
-    if "/login" in (page.url or ""):
-        page.goto(platform_url, wait_until="domcontentloaded", timeout=30000)
+        page.goto(reports_url, wait_until="domcontentloaded", timeout=30000)
+        try:
+            page.wait_for_load_state("networkidle", timeout=25000)
+        except BaseException:
+            try:
+                page.wait_for_load_state("load", timeout=15000)
+            except BaseException:
+                try:
+                    page.wait_for_load_state("domcontentloaded", timeout=5000)
+                except BaseException:
+                    pass
+    except BaseException:
+        initial_ok = False
+    try:
+        current_url_step1 = (page.url or "") if initial_ok else ""
+    except BaseException:
+        current_url_step1 = ""
+    try:
+        page_is_closed = page.is_closed() if initial_ok else True
+    except BaseException:
+        page_is_closed = True
+    need_login = "/login" in current_url_step1 or not initial_ok or page_is_closed
+
+    if need_login:
+        # Autorreparación: si la página/contexto se cerraron (p. ej. sesión expirada), crear nueva página y hacer login
+        if not login_page._is_target_usable():
+            _browser = getattr(request.node, "_playwright_browser", None)
+            if _browser is not None and callable(getattr(_browser, "is_connected", None)) and not _browser.is_connected():
+                pytest.fail(
+                    "Browser desconectado; no se puede crear nueva página. Ejecute de nuevo el test para relanzar el fixture."
+                )
+            try:
+                page = context.new_page()
+            except BaseException as e:
+                pytest.fail(
+                    "No se pudo crear una nueva página para login (contexto cerrado). Detalle: {}".format(e)
+                )
+            login_page = LoginPage(page)
+            reports_page = ReportsPage(page)
+            for obj in (login_page, reports_page):
+                obj.set_evidence_base_override(IMPR_1057_EVIDENCE_BASE)
+                obj.set_screenshot_context("profesor", "sistema")
         login_page.login(
             user["username"],
             user["password"],
@@ -105,40 +154,58 @@ def test_impr1057_docente_ingreso_reportes(
             expected_session_text=expected_session_text,
         )
     else:
-        # Bypass exitoso: ya estamos en reportes, no ejecutar flujo de login (evita reCAPTCHA)
+        # Bypass exitoso: ya estamos en reportes (solo en no-HEADLESS)
         try:
             login_page.take_screenshot("dashboard_bypass_ok")
-        except Exception:
+        except BaseException:
             pass
     try:
         page.wait_for_load_state("networkidle", timeout=15000)
-    except Exception:
+    except BaseException:
         try:
             page.wait_for_load_state("load", timeout=10000)
-        except Exception:
+        except BaseException:
             pass
     print("[PASO 1] Login exitoso.")
 
-    # --- Paso 2: Asegurar que estamos en reportes ---
-    if REPORTS_PATH not in (page.url or ""):
-        page.goto(reports_url, wait_until="domcontentloaded", timeout=20000)
+    # --- Paso 2: Asegurar que estamos en reportes (URL correcta para QA puede ser /misc/...) ---
+    current_url = page.url or ""
+    if reports_path not in current_url and "/reports" not in current_url and "/misc" not in current_url:
+        try:
+            page.goto(reports_url, wait_until="domcontentloaded", timeout=20000)
+        except Exception:
+            pass
     try:
         page.wait_for_load_state("networkidle", timeout=15000)
-    except Exception:
+    except BaseException:
+        try:
+            page.wait_for_load_state("load", timeout=10000)
+        except BaseException:
+            pass
+    try:
+        page.wait_for_timeout(2000)
+    except BaseException:
         pass
 
     # Validación crítica: el selector de ciclos debe aparecer
-    calendarios = get_available_calendars(page, timeout=12000)
+    calendarios = get_available_calendars(page, timeout=15000)
+    if not calendarios and (environment or "").lower() == "qa":
+        # Reintento QA: probar la otra ruta (/reports/ o /misc/)
+        alt_path = REPORTS_PATH if reports_path == REPORTS_PATH_QA else REPORTS_PATH_QA
+        alt_url = f"{platform_url.rstrip('/')}{alt_path}"
+        page.goto(alt_url, wait_until="domcontentloaded", timeout=20000)
+        page.wait_for_load_state("networkidle", timeout=12000)
+        page.wait_for_timeout(2000)
+        calendarios = get_available_calendars(page, timeout=15000)
     if not calendarios:
-        # Intentar por dropdown custom (clic directo, sin JS pesado)
-        try:
-            trigger = page.locator("[role='combobox'], button:has-text('Calendario'), [class*='select']:has-text('Calendario')").first
-            if trigger.is_visible(timeout=5000):
-                trigger.click()
-                page.wait_for_timeout(600)
-        except Exception:
-            pass
-        calendarios = get_available_calendars(page, timeout=10000)
+            try:
+                trigger = page.locator("[role='combobox'], button:has-text('Calendario'), [class*='select']:has-text('Calendario')").first
+                if trigger.is_visible(timeout=5000):
+                    trigger.click()
+                    page.wait_for_timeout(600)
+                calendarios = get_available_calendars(page, timeout=10000)
+            except Exception:
+                pass
 
     assert calendarios, "El selector de ciclos/años lectivos debe estar visible y con opciones."
 

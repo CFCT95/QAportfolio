@@ -1243,3 +1243,84 @@ class ReportsPage(BasePage):
         if take_screenshot and screenshot_name:
             self.take_screenshot(screenshot_name)
 
+    def navigate_to_progreso_contenidos_impr1057(self, base_url: str, take_screenshot: bool = False, screenshot_name: str = None):
+        """
+        Navega al módulo Progreso en contenidos (misma estrategia que Rejilla de evaluación).
+        Prueba varias URLs (raíz y /misc/ para QA) y, si fallan, clic en el ítem del menú.
+        """
+        base = base_url.rstrip("/")
+        # Mismas variantes que Rejilla: raíz y bajo /misc/ (QA)
+        posibles_urls = [
+            f"{base}/reportProgresoContenidos",
+            f"{base}/misc/reportProgresoContenidos",
+        ]
+        content_selector = "table, [role='table'], [class*='chart'], [class*='graph'], [class*='report'], [class*='content'], main, [role='main']"
+        navegado = False
+
+        for url_intento in posibles_urls:
+            try:
+                self.page.goto(url_intento, wait_until="domcontentloaded", timeout=20000)
+                try:
+                    self.page.wait_for_load_state("networkidle", timeout=15000)
+                except Exception:
+                    self.page.wait_for_load_state("load", timeout=12000)
+                page_content = (self.page.content() or "").lower()
+                es_404 = (
+                    "página no encontrada" in page_content
+                    or "page not found" in page_content
+                    or "404" in page_content
+                    or "not found" in page_content
+                )
+                if es_404:
+                    continue
+                try:
+                    self.page.locator(content_selector).first.wait_for(state="visible", timeout=12000)
+                    navegado = True
+                    break
+                except Exception:
+                    pass
+            except Exception:
+                continue
+
+        if not navegado:
+            # Fallback: clic en el ítem del menú (igual que Rejilla con _click_report_item)
+            selectors = [
+                "span.menu-item:has-text('Progreso en contenidos')",
+                "text=Progreso en contenidos",
+                "a:has-text('Progreso en contenidos')",
+                "[role='link']:has-text('Progreso en contenidos')",
+            ]
+            try:
+                self._click_report_item(selectors, "progreso_contenidos", take_screenshot=False)
+                try:
+                    self.page.wait_for_load_state("networkidle", timeout=15000)
+                except Exception:
+                    self.page.wait_for_load_state("load", timeout=10000)
+                self.page.locator(content_selector).first.wait_for(state="visible", timeout=12000)
+                navegado = True
+            except Exception:
+                self.page.wait_for_timeout(MEDIUM_WAIT)
+
+        self.page.wait_for_timeout(MEDIUM_WAIT)
+        if take_screenshot and screenshot_name:
+            self.take_screenshot(screenshot_name)
+
+    def navigate_to_prueba_impr1057(self, base_url: str, take_screenshot: bool = False, screenshot_name: str = None):
+        """
+        Navega a la sección de pruebas/quizzes para rendir una prueba y capturar el resultado.
+        URL: {base_url}/quizzes. Almacenar evidencia en profesor/[ciclo]/.
+        """
+        url = f"{base_url.rstrip('/')}/quizzes"
+        self.page.goto(url, wait_until="domcontentloaded", timeout=20000)
+        try:
+            self.page.wait_for_load_state("networkidle", timeout=15000)
+        except Exception:
+            self.page.wait_for_load_state("load", timeout=12000)
+        try:
+            self.page.locator("main, [role='main'], .content, [class*='quiz'], [class*='prueba']").first.wait_for(state="visible", timeout=12000)
+        except Exception:
+            self.page.wait_for_timeout(MEDIUM_WAIT)
+        self.page.wait_for_timeout(MEDIUM_WAIT)
+        if take_screenshot and screenshot_name:
+            self.take_screenshot(screenshot_name)
+
