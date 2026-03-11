@@ -38,7 +38,7 @@ def pytest_configure(config):
         pass
     # Reporte IMPR-1057: fijar path desde el inicio para que pytest-html siempre lo genere al terminar
     try:
-        mark = config.getoption("-m", default="")
+        mark = config.getoption("markexpr", default="") or ""
         if mark and "impr_1057" in str(mark):
             from config.settings import EVIDENCIAS_DIR
             report_path = os.path.join(EVIDENCIAS_DIR, "reporte_IMPR-1057.html")
@@ -637,11 +637,14 @@ def pytest_runtest_makereport(item, call):
                 pass
 
 
-@pytest.hookimpl(trylast=True)
 def pytest_html_report_title(report):
-    """Personalizar el título del reporte HTML (IMPR-1057 usa el nombre del ticket)."""
-    if _impr_1057_report_title:
-        report.title = "IMPR-1057"
+    """Personalizar el título del reporte HTML.
+    Detecta si es una ejecución IMPR-1057 leyendo sys.argv (independiente del orden de hooks).
+    """
+    import sys as _sys
+    _argv = " ".join(_sys.argv)
+    if "impr_1057" in _argv or "IMPR-1057" in _argv:
+        report.title = "IMPR-1057 — Automatización de Pruebas"
     else:
         report.title = f"iM-PROVE - Reporte de Pruebas Automatizadas - {RELEASE_NAME}"
 

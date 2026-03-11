@@ -10,6 +10,12 @@ cd "$ROOT_DIR"
 export BROWSER="${BROWSER:-chromium}"
 export ENVIRONMENT="${ENVIRONMENT:-qa}"
 
+# Limpiar PLAYWRIGHT_BROWSERS_PATH si apunta a caché temporal (sandbox de Cursor o /tmp)
+# para que Playwright use la instalación real en ~/.cache/ms-playwright/
+if [[ "${PLAYWRIGHT_BROWSERS_PATH:-}" == /var/folders/* || "${PLAYWRIGHT_BROWSERS_PATH:-}" == /tmp/* ]]; then
+  unset PLAYWRIGHT_BROWSERS_PATH
+fi
+
 # Resolver Python (venv o python3; no usar 'python' que puede no existir)
 _resolve_python() {
   if [ -n "${VIRTUAL_ENV:-}" ] && [ -x "${VIRTUAL_ENV}/bin/python" ]; then

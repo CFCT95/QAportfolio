@@ -219,7 +219,8 @@ def test_impr1057_docente_ingreso_reportes(
     assert calendarios_ordenados, "Debe existir al menos un ciclo disponible."
 
     evidence_paths = []
-    missing = []
+    # Lista de errores por módulo: [(ciclo, modulo, mensaje)] — el test sigue aunque fallen módulos
+    module_errors = []
 
     for idx, cal in enumerate(calendarios_ordenados):
         label_ciclo = cal.get("label", "")
@@ -253,46 +254,79 @@ def test_impr1057_docente_ingreso_reportes(
         os.makedirs(ciclo_dir, exist_ok=True)
 
         # --- Reporte Académico (PowerBI) para este ciclo ---
+        academico_ok = False
         try:
             reports_page.navigate_to_reporte_academico_impr1057(
                 platform_url,
                 take_screenshot=True,
                 screenshot_name="reporte_academico_EXITO",
             )
-        except Exception:
-            url_powerbi = f"{platform_url.rstrip('/')}{URL_PATH_POWERBI}"
-            page.goto(url_powerbi, wait_until="domcontentloaded", timeout=20000)
-            page.locator("iframe[src*='powerbi'], iframe[src*='PowerBI'], iframe").first.wait_for(state="visible", timeout=45000)
-            page.wait_for_timeout(2000)
-            reports_page.take_screenshot("reporte_academico_EXITO")
+            academico_ok = True
+        except Exception as e_acad:
+            # El método ya agotó sus reintentos: capturar evidencia del estado actual y continuar
+            error_msg = str(e_acad)
+            print("[ERROR] {} - {} no cargó: {}".format(ciclo_sanitized, MODULO_REPORTE_ACADEMICO, error_msg[:120]))
+            module_errors.append((ciclo_sanitized, MODULO_REPORTE_ACADEMICO, error_msg))
+            try:
+                # Navegar a la URL y tomar screenshot del estado de error (sin esperar iframe)
+                url_powerbi = f"{platform_url.rstrip('/')}{URL_PATH_POWERBI}"
+                if url_powerbi not in (page.url or ""):
+                    page.goto(url_powerbi, wait_until="domcontentloaded", timeout=10000)
+                page.wait_for_timeout(2000)
+                reports_page.take_screenshot("reporte_academico_ERROR")
+            except Exception:
+                pass
+
         path_academico = os.path.join(ciclo_dir, "reporte_academico_EXITO.png")
-        evidence_paths.append(path_academico)
-        if not os.path.isfile(path_academico):
-            missing.append(path_academico)
-        print("[PASO 3] {} - {} cargado.".format(ciclo_sanitized, MODULO_REPORTE_ACADEMICO))
+        if academico_ok:
+            evidence_paths.append(path_academico)
+            print("[PASO 3] {} - {} cargado.".format(ciclo_sanitized, MODULO_REPORTE_ACADEMICO))
+        else:
+            print("[PASO 3] {} - {} con ERROR (evidencia de fallo guardada). Continuando...".format(
+                ciclo_sanitized, MODULO_REPORTE_ACADEMICO
+            ))
 
         # --- Reporte de Rejillas de Evaluación para este ciclo ---
+        rejillas_ok = False
         try:
             reports_page.navigate_to_reporte_rejillas_impr1057(
                 platform_url,
                 take_screenshot=True,
                 screenshot_name="reporte_rejillas_EXITO",
             )
-        except Exception:
-            url_rejillas = f"{platform_url.rstrip('/')}{URL_PATH_REJILLAS}"
-            page.goto(url_rejillas, wait_until="domcontentloaded", timeout=20000)
-            page.locator("table, [role='table'], [class*='table']").first.wait_for(state="visible", timeout=15000)
-            page.wait_for_timeout(2000)
-            reports_page.take_screenshot("reporte_rejillas_EXITO")
-        path_rejillas = os.path.join(ciclo_dir, "reporte_rejillas_EXITO.png")
-        evidence_paths.append(path_rejillas)
-        if not os.path.isfile(path_rejillas):
-            missing.append(path_rejillas)
-        print("[PASO 4] {} - {} cargado.".format(ciclo_sanitized, MODULO_REPORTE_REJILLAS))
+            rejillas_ok = True
+        except Exception as e_rej:
+            # El método ya agotó sus reintentos: capturar evidencia del estado actual y continuar
+            error_msg = str(e_rej)
+            print("[ERROR] {} - {} no cargó: {}".format(ciclo_sanitized, MODULO_REPORTE_REJILLAS, error_msg[:120]))
+            module_errors.append((ciclo_sanitized, MODULO_REPORTE_REJILLAS, error_msg))
+            try:
+                url_rejillas = f"{platform_url.rstrip('/')}{URL_PATH_REJILLAS}"
+                if url_rejillas not in (page.url or ""):
+                    page.goto(url_rejillas, wait_until="domcontentloaded", timeout=10000)
+                page.wait_for_timeout(2000)
+                reports_page.take_screenshot("reporte_rejillas_ERROR")
+            except Exception:
+                pass
 
-    if missing:
-        raise AssertionError(
-            "Error: Reporte generado pero evidencia no guardada: {}".format(", ".join(missing))
-        )
+        path_rejillas = os.path.join(ciclo_dir, "reporte_rejillas_EXITO.png")
+        if rejillas_ok:
+            evidence_paths.append(path_rejillas)
+            print("[PASO 4] {} - {} cargado.".format(ciclo_sanitized, MODULO_REPORTE_REJILLAS))
+        else:
+            print("[PASO 4] {} - {} con ERROR (evidencia de fallo guardada). Continuando...".format(
+                ciclo_sanitized, MODULO_REPORTE_REJILLAS
+            ))
+
     # Exponer todas las rutas para embed en reporte HTML (conftest)
     request.node._impr1057_evidence_paths = evidence_paths
+
+    # Si algún módulo falló, reportar resumen completo al final (después de revisar TODOS los ciclos y módulos)
+    if module_errors:
+        resumen = "\n".join(
+            "  • [{ciclo}] {modulo}: {msg}".format(ciclo=c, modulo=m, msg=e[:200])
+            for c, m, e in module_errors
+        )
+        raise AssertionError(
+            "Revisión completa finalizada. {} módulo(s) con error:\n{}".format(len(module_errors), resumen)
+        )

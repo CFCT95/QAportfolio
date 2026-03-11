@@ -1183,40 +1183,44 @@ class ReportsPage(BasePage):
     def navigate_to_reporte_academico_impr1057(self, base_url: str, take_screenshot: bool = False, screenshot_name: str = None):
         """
         Navega al Reporte Académico (PowerBI). URL: {base_url}/powerbi
-        Reintentos: hasta 3 intentos; si el iframe no aparece en 20s, reload e intentar de nuevo.
-        Timeout final del iframe: 45s.
+        Reintentos: hasta 2 intentos; si el iframe no aparece en 15s, reload e intentar de nuevo.
+        Si el servidor devuelve error (500), falla rápido para no bloquear los siguientes módulos.
         """
         url = f"{base_url.rstrip('/')}/powerbi"
         iframe_selector = "iframe[src*='powerbi'], iframe[src*='PowerBI'], iframe[title*='Power'], [class*='powerbi'] iframe"
         fallback_selector = "iframe, [class*='report'], [class*='embed']"
-        max_retries = 3
+        max_retries = 2
         iframe_visible = False
         for attempt in range(1, max_retries + 1):
             if attempt > 1:
-                self.page.reload(wait_until="domcontentloaded", timeout=20000)
+                self.page.reload(wait_until="domcontentloaded", timeout=15000)
             else:
-                self.page.goto(url, wait_until="domcontentloaded", timeout=20000)
+                self.page.goto(url, wait_until="domcontentloaded", timeout=15000)
             try:
-                self.page.wait_for_load_state("networkidle", timeout=15000)
+                self.page.wait_for_load_state("networkidle", timeout=10000)
             except Exception:
-                self.page.wait_for_load_state("load", timeout=12000)
-            timeout_iframe = 45000 if attempt == max_retries else 20000
+                try:
+                    self.page.wait_for_load_state("load", timeout=8000)
+                except Exception:
+                    pass
+            timeout_iframe = 15000
             try:
                 self.page.locator(iframe_selector).first.wait_for(state="visible", timeout=timeout_iframe)
                 iframe_visible = True
                 break
             except Exception:
                 try:
-                    self.page.locator(fallback_selector).first.wait_for(state="visible", timeout=8000)
+                    self.page.locator(fallback_selector).first.wait_for(state="visible", timeout=5000)
                     iframe_visible = True
                     break
                 except Exception:
                     pass
         if not iframe_visible:
-            self.page.locator(iframe_selector).first.wait_for(state="visible", timeout=45000)
+            # Último intento: 20s antes de lanzar la excepción que el test capturará
+            self.page.locator(iframe_selector).first.wait_for(state="visible", timeout=20000)
         # Espera dinámica: garantizar que el gráfico/iframe está renderizado al 100% antes del screenshot
         try:
-            self.page.locator("iframe[src*='powerbi'], iframe[src*='PowerBI']").first.wait_for(state="visible", timeout=10000)
+            self.page.locator("iframe[src*='powerbi'], iframe[src*='PowerBI']").first.wait_for(state="visible", timeout=8000)
             self.page.wait_for_timeout(MEDIUM_WAIT)
         except Exception:
             self.page.wait_for_timeout(MEDIUM_WAIT)
