@@ -1216,7 +1216,20 @@ class ReportsPage(BasePage):
                 except Exception:
                     pass
         if not iframe_visible:
-            # Último intento: 20s antes de lanzar la excepción que el test capturará
+            # Detectar causa real antes de lanzar el timeout: ¿la página muestra un error del servidor?
+            try:
+                body_text = (self.page.locator("body").inner_text(timeout=3000) or "").lower()
+                page_url = self.page.url or ""
+                if "no se pudo cargar" in body_text or "error" in body_text or "500" in body_text:
+                    raise RuntimeError(
+                        f"El reporte PowerBI no cargó: la página muestra un error del servidor "
+                        f"('No se pudo cargar el reporte'). URL: {page_url}"
+                    )
+            except RuntimeError:
+                raise
+            except Exception:
+                pass
+            # Sin mensaje de error detectable: lanzar timeout estándar
             self.page.locator(iframe_selector).first.wait_for(state="visible", timeout=20000)
         # Espera dinámica: garantizar que el gráfico/iframe está renderizado al 100% antes del screenshot
         try:

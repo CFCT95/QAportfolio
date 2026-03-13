@@ -58,9 +58,23 @@ if ! "$PYTHON" -c "import playwright" 2>/dev/null; then
   "$PYTHON" -m playwright install chromium 2>/dev/null || true
   "$PYTHON" -m playwright install firefox 2>/dev/null || true
 fi
-# Si usamos Chromium, asegurar que esté instalado
+# Si usamos Chromium, verificar con Python si el ejecutable existe antes de instalar.
+# Esto evita el cuelgue por lockfile en entornos sandbox (Cursor) cuando Chromium ya está instalado.
 if [ "${BROWSER:-chromium}" = "chromium" ]; then
-  "$PYTHON" -m playwright install chromium 2>/dev/null || true
+  CHROMIUM_EXEC=$("$PYTHON" -c "
+from playwright.sync_api import sync_playwright
+try:
+    with sync_playwright() as p:
+        print(p.chromium.executable_path)
+except Exception as e:
+    print('')
+" 2>/dev/null || echo "")
+  if [ -n "$CHROMIUM_EXEC" ] && [ -f "$CHROMIUM_EXEC" ]; then
+    echo "      Chromium ya instalado: $CHROMIUM_EXEC"
+  else
+    echo "      Instalando Chromium..."
+    "$PYTHON" -m playwright install chromium 2>/dev/null || true
+  fi
 fi
 
 export HEADLESS="${HEADLESS:-true}"

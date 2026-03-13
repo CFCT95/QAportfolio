@@ -165,8 +165,8 @@ PROD_USERS_BACKOFFICE = {
 }
 QA_USERS_BACKOFFICE = PROD_USERS_BACKOFFICE
 
-# Configuración del navegador (Firefox predeterminado para IMPR-1057 y evasión)
-BROWSER = os.getenv("BROWSER", "firefox").lower().strip() or "firefox"
+# Configuración del navegador (Chromium por defecto; Firefox ya no se instala en la imagen Docker)
+BROWSER = os.getenv("BROWSER", "chromium").lower().strip() or "chromium"
 HEADLESS = os.getenv("HEADLESS", "True").lower() == "true"
 
 # Timeouts (en milisegundos)

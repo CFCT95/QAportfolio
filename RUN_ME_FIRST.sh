@@ -82,9 +82,22 @@ if ! "$PYTHON" -c "import playwright" 2>/dev/null; then
   echo "      Instalando Playwright..."
   "$PIP" install -q playwright
 fi
-# Asegurar Chromium (navegador por defecto para IMPR-1057)
+# Asegurar Chromium (verificar con Python antes de instalar para evitar cuelgue por lockfile en sandbox)
 echo "      Asegurando navegador Chromium..."
-"$PYTHON" -m playwright install chromium 2>/dev/null || true
+CHROMIUM_EXEC=$("$PYTHON" -c "
+from playwright.sync_api import sync_playwright
+try:
+    with sync_playwright() as p:
+        print(p.chromium.executable_path)
+except Exception:
+    print('')
+" 2>/dev/null || echo "")
+if [ -n "$CHROMIUM_EXEC" ] && [ -f "$CHROMIUM_EXEC" ]; then
+  echo "      Chromium ya instalado: $CHROMIUM_EXEC"
+else
+  echo "      Instalando Chromium..."
+  "$PYTHON" -m playwright install chromium 2>/dev/null || true
+fi
 echo "      OK ($PYTHON)."
 echo ""
 
@@ -100,11 +113,18 @@ if [ -f "$AUTH_FILE" ]; then
   fi
 fi
 if [ "$NEED_SETUP" -eq 1 ]; then
-  echo "      Abriendo navegador: inicie sesión manualmente."
-  if ! "$PYTHON" scripts/setup_session.py; then
-    echo ""
-    echo "      ERROR: setup_session falló o timeout. Ejecute de nuevo y complete el login."
-    exit 1
+  # En Fargate / CI (HEADLESS=true) sin display no hay GUI. Advertir y continuar.
+  # Localmente, setup_session.py intentará auto-login con las credenciales de config/settings.py
+  if [ "${HEADLESS:-false}" = "true" ] && [ "${CI:-}" = "1" ]; then
+    echo "      Modo CI/Fargate (HEADLESS=true + CI=1): sin GUI disponible."
+    echo "      El test intentará auto-login. Asegúrese que PASSWORD_CRISTIAN esté como secreto ECS."
+  else
+    echo "      Ejecutando setup_session.py (login automático o manual)..."
+    if ! "$PYTHON" scripts/setup_session.py; then
+      echo ""
+      echo "      ERROR: setup_session falló o timeout. Ejecute de nuevo y complete el login."
+      exit 1
+    fi
   fi
 fi
 echo ""
@@ -112,15 +132,20 @@ echo ""
 # --- 4. Validación y tests ---
 echo "[4/4] Validación y tests..."
 if [ ! -f "$AUTH_FILE" ]; then
-  echo "      ERROR: No existe $AUTH_FILE"
-  exit 1
+  if [ "${CI:-}" = "1" ] || [ "${HEADLESS:-false}" = "true" ]; then
+    echo "      AVISO: No existe auth.json. El test intentará auto-login con credenciales."
+  else
+    echo "      ERROR: No existe $AUTH_FILE tras setup_session. Ejecute de nuevo."
+    exit 1
+  fi
+else
+  SIZE=$(wc -c < "$AUTH_FILE")
+  if [ "${SIZE:-0}" -lt 1024 ]; then
+    echo "      ERROR: auth.json < 1KB (inválido)."
+    exit 1
+  fi
+  echo "      auth.json OK (${SIZE} bytes). Ejecutando tests (HEADLESS=true)..."
 fi
-SIZE=$(wc -c < "$AUTH_FILE")
-if [ "${SIZE:-0}" -lt 1024 ]; then
-  echo "      ERROR: auth.json < 1KB (inválido)."
-  exit 1
-fi
-echo "      auth.json OK (${SIZE} bytes). Ejecutando tests (HEADLESS=true)..."
 echo ""
 export HEADLESS=true
 exec ./scripts/ejecutar_IMPR-1057.sh

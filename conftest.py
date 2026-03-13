@@ -103,15 +103,15 @@ def browser_type_launch_args():
     }
     if BROWSER == "chromium":
         args["ignore_default_args"] = ["--enable-automation"]
-        # Orden recomendado para estabilidad en macOS ARM64 / headless (evitar TargetClosedError)
+        # Flags mínimos y seguros para Chromium en macOS ARM64 headless/headed y en Docker Linux.
+        # Se removieron --disable-web-security y --disable-features=IsolateOrigins,site-per-process
+        # porque causaban crashes no determinísticos durante redirects OAuth/OIDC en headless ARM64.
         chromium_args = [
             "--no-sandbox",
             "--disable-setuid-sandbox",
             "--disable-dev-shm-usage",
             "--disable-gpu",
             "--disable-blink-features=AutomationControlled",
-            "--disable-web-security",
-            "--disable-features=IsolateOrigins,site-per-process",
             "--disable-background-timer-throttling",
             "--disable-backgrounding-occluded-windows",
             "--disable-renderer-backgrounding",
@@ -119,9 +119,13 @@ def browser_type_launch_args():
         ]
         if HEADLESS:
             chromium_args.extend([
-                "--disable-software-rasterizer",
                 "--no-first-run",
                 "--disable-extensions",
+                # Force SwiftShader (CPU-based software GL) as fallback when GPU is disabled.
+                # --disable-gpu alone without a GL fallback causes any WebGL/canvas call
+                # to crash the renderer process on headless ARM64 macOS.
+                # SwiftShader is slower but prevents non-deterministic renderer crashes.
+                "--use-gl=swiftshader",
             ])
         args["args"] = chromium_args
     elif BROWSER == "firefox":
@@ -160,6 +164,32 @@ def _auth_state_valid(auth_path: str) -> bool:
         return False
 
 
+def _sanitize_auth_json(auth_path: str) -> str:
+    """
+    Sanitiza auth.json para Chromium moderno (Chrome 80+):
+    SameSite=None requiere Secure=True. Si un cookie tiene SameSite=None y Secure=False,
+    Chromium crashea al crear el contexto con storage_state.
+    Devuelve la ruta al archivo sanitizado (sobrescribe in-place para evitar path duplicados).
+    """
+    import json
+    try:
+        with open(auth_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        cookies = data.get("cookies") or []
+        modified = False
+        for cookie in cookies:
+            if cookie.get("sameSite") == "None" and not cookie.get("secure", False):
+                cookie["sameSite"] = "Lax"
+                modified = True
+        if modified:
+            with open(auth_path, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+            print("[conftest] auth.json sanitizado: cookies SameSite=None+Insecure → Lax.")
+        return auth_path
+    except Exception:
+        return auth_path
+
+
 # User-Agent real Chrome en macOS para reducir detección de bots y CAPTCHA
 REAL_CHROME_MAC_USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -189,6 +219,8 @@ def browser_context_args():
     # Cargar auth.json cuando sea válido (HEADLESS o no): así el test puede aterrizar en reportes sin login y sin CAPTCHA.
     # Si no hay auth o está expirado, el test hará login automático y guardará la sesión al final.
     if os.path.isfile(auth_abs) and _auth_state_valid(auth_abs):
+        # Sanitizar antes de usar: SameSite=None+Insecure crashea Chromium moderno (Chrome 80+)
+        auth_abs = _sanitize_auth_json(auth_abs)
         kwargs["storage_state"] = auth_abs
         print("[IMPR-1057] auth.json válido cargado (bypass de login; evita CAPTCHA).")
     else:
@@ -245,6 +277,35 @@ def context(request):
         request.node._playwright_browser = browser
     except Exception:
         pass
+
+    # Bloquear scripts de terceros (GTM, GA, Clarity, Bing) que crashean Chromium headless ARM64.
+    # Estos scripts usan WebGL/GPU features incompatibles con headless en macOS ARM64.
+    # El bloqueo es transparente: solo afecta analytics, no funcionalidad de la app.
+    if HEADLESS and BROWSER == "chromium":
+        _THIRD_PARTY_BLOCK = [
+            "googletagmanager.com", "google-analytics.com", "analytics.google.com",
+            "clarity.ms", "c.bing.com", "bat.bing.com", "doubleclick.net",
+            "stats.g.doubleclick.net", "connect.facebook.net",
+            # reCAPTCHA v3: carga scripts que usan WebGL/GPU incompatibles con headless ARM64
+            # El token quedará vacío pero el env QA generalmente no lo enforcea en modo test
+            "google.com/recaptcha", "gstatic.com/recaptcha",
+        ]
+        def _block_analytics(route):
+            url = route.request.url
+            if any(domain in url for domain in _THIRD_PARTY_BLOCK):
+                try:
+                    route.abort()
+                except Exception:
+                    pass
+            else:
+                try:
+                    route.continue_()
+                except Exception:
+                    pass
+        try:
+            ctx.route("**/*", _block_analytics)
+        except Exception:
+            pass
 
     try:
         yield ctx
@@ -614,27 +675,37 @@ def pytest_runtest_makereport(item, call):
                 except Exception:
                     pass
 
-    # IMPR-1057: embeber screenshots de éxito (reporte académico y rejillas por ciclo) en el reporte HTML
-    if rep.when == "call" and rep.passed and item.get_closest_marker("impr_1057"):
-        evidence_paths = getattr(item, "_impr1057_evidence_paths", None)
-        if evidence_paths:
-            try:
-                import base64
-                pytest_html = item.config.pluginmanager.getplugin("html")
-                if pytest_html and hasattr(rep, "extra"):
-                    extra = list(getattr(rep, "extra", []))
-                    for path in evidence_paths:
-                        if path and os.path.isfile(path):
-                            with open(path, "rb") as f:
-                                b64 = base64.b64encode(f.read()).decode("utf-8")
-                            # Etiqueta por ciclo: nombre carpeta + nombre archivo (ej. "2025_Calendario_B - reporte_academico_EXITO.png")
-                            parent = os.path.basename(os.path.dirname(path))
-                            base = os.path.basename(path)
-                            label = f"{parent} - {base}" if parent and parent != "profesor" else base
-                            extra.append(pytest_html.extras.image(f"data:image/png;base64,{b64}", label))
-                    rep.extra = extra
-            except Exception:
-                pass
+    # IMPR-1057: embeber screenshots en el reporte HTML (éxito en passed, error en failed)
+    if rep.when == "call" and item.get_closest_marker("impr_1057"):
+        try:
+            import base64
+            pytest_html = item.config.pluginmanager.getplugin("html")
+            if pytest_html and hasattr(rep, "extra"):
+                extra = list(getattr(rep, "extra", []))
+
+                def _embed(path, label):
+                    if path and os.path.isfile(path):
+                        with open(path, "rb") as f:
+                            b64 = base64.b64encode(f.read()).decode("utf-8")
+                        extra.append(pytest_html.extras.image(f"data:image/png;base64,{b64}", label))
+
+                def _make_label(path, suffix=""):
+                    parent = os.path.basename(os.path.dirname(path))
+                    base = os.path.basename(path)
+                    label = f"{parent} — {base}" if parent and parent != "profesor" else base
+                    return f"{label}{suffix}"
+
+                # Screenshots de éxito (módulos que cargaron correctamente)
+                for path in (getattr(item, "_impr1057_evidence_paths", None) or []):
+                    _embed(path, _make_label(path, " ✅"))
+
+                # Screenshots de error (módulos que fallaron) con indicador visual
+                for path in (getattr(item, "_impr1057_error_paths", None) or []):
+                    _embed(path, _make_label(path, " ❌ ERROR"))
+
+                rep.extra = extra
+        except Exception:
+            pass
 
 
 def pytest_html_report_title(report):

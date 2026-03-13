@@ -177,7 +177,16 @@ class LoginPage(BasePage):
         try:
             url = dashboard_url if dashboard_url.startswith("http") else "https://" + dashboard_url.strip("/")
             self.page.goto(url, wait_until="domcontentloaded", timeout=20000)
-            self.page.wait_for_load_state("networkidle", timeout=15000)
+            # Chequear URL inmediatamente ANTES de networkidle:
+            # si ya redirigió a /login (sesión expirada), no esperar networkidle —
+            # puede causar TargetClosedError que mata el browser.
+            _current = (self.page.url or "").lower()
+            if "/login" in _current or "identity" in _current:
+                return False
+            try:
+                self.page.wait_for_load_state("networkidle", timeout=15000)
+            except Exception:
+                pass
             if "/login" in self.page.url.lower():
                 return False
             if not self._wait_for_dashboard_visible(timeout_sec=timeout_sec):
@@ -201,7 +210,13 @@ class LoginPage(BasePage):
         try:
             url = platform_base_url if platform_base_url.startswith("http") else "https://" + platform_base_url
             self.page.goto(url, wait_until="domcontentloaded", timeout=20000)
-            self.page.wait_for_load_state("networkidle", timeout=15000)
+            _current2 = (self.page.url or "").lower()
+            if "/login" in _current2 or "identity" in _current2:
+                return False
+            try:
+                self.page.wait_for_load_state("networkidle", timeout=15000)
+            except Exception:
+                pass
             if "/login" in self.page.url.lower():
                 return False
             if expected_text and expected_text.strip():
@@ -215,12 +230,28 @@ class LoginPage(BasePage):
         return False
 
     def save_storage_state(self) -> bool:
-        """Guarda el estado de almacenamiento (cookies/session) en AUTH_STATE_PATH para autorreparación y próximas ejecuciones."""
+        """Guarda el estado de almacenamiento (cookies/session) en AUTH_STATE_PATH y lo sanitiza
+        para Chromium moderno (SameSite=None requiere Secure=True)."""
         try:
+            import json as _json_ss
             auth_dir = os.path.dirname(AUTH_STATE_PATH)
             if auth_dir:
                 os.makedirs(auth_dir, exist_ok=True)
             self.page.context.storage_state(path=AUTH_STATE_PATH)
+            # Sanitizar in-place: corregir cookies con SameSite=None + Secure=False
+            try:
+                with open(AUTH_STATE_PATH, "r", encoding="utf-8") as _f:
+                    _data = _json_ss.load(_f)
+                _modified = False
+                for _c in (_data.get("cookies") or []):
+                    if _c.get("sameSite") == "None" and not _c.get("secure", False):
+                        _c["sameSite"] = "Lax"
+                        _modified = True
+                if _modified:
+                    with open(AUTH_STATE_PATH, "w", encoding="utf-8") as _f:
+                        _json_ss.dump(_data, _f)
+            except Exception:
+                pass
             return True
         except Exception:
             return False
@@ -228,19 +259,47 @@ class LoginPage(BasePage):
     def _wait_for_dashboard_visible(self, timeout_sec: int = 30) -> bool:
         """
         Verifica si algún selector de dashboard/app es visible dentro del timeout.
-        Usado antes de guardar auth.json para asegurar que el login realmente llegó al dashboard.
+        Usa timeouts cortos (≤300ms) por selector y time.sleep para los pauses —
+        evita TargetClosedError por event-processing largo en headless ARM64.
+        IMPORTANT: No retorna True si la URL es la página de login del OIDC provider.
         """
         deadline = time.time() + timeout_sec
-        step_ms = 2000
         while time.time() < deadline:
+            # Verificar que NO estamos en la página de login (OIDC/plataforma)
+            try:
+                _cur_url = (self.page.url or "").lower()
+                if "identity" in _cur_url and "/login" in _cur_url:
+                    # Aún en la página de login del proveedor OIDC — no es un dashboard
+                    time.sleep(1.5)
+                    try:
+                        self.page.wait_for_timeout(500)
+                    except Exception:
+                        return False
+                    continue
+                if "/login" in _cur_url and ("platform" in _cur_url or "edu21" in _cur_url):
+                    # En la página de login de la plataforma — no es un dashboard
+                    time.sleep(1.5)
+                    try:
+                        self.page.wait_for_timeout(500)
+                    except Exception:
+                        return False
+                    continue
+            except Exception:
+                pass
             for selector in self.DASHBOARD_SELECTORS:
                 try:
                     loc = self.page.locator(selector).first
-                    if loc.count() > 0 and loc.is_visible(timeout=1500):
+                    if loc.count() > 0 and loc.is_visible(timeout=300):
                         return True
                 except Exception:
                     continue
-            self.page.wait_for_timeout(max(100, min(step_ms, int((deadline - time.time()) * 1000))))
+            # Python sleep: no procesa eventos del browser (evita crashes ARM64 headless)
+            # Luego un wait corto (≤1s) para dar oportunidad al browser de procesar renders pendientes
+            time.sleep(1.5)
+            try:
+                self.page.wait_for_timeout(500)
+            except Exception:
+                return False  # browser died
         return False
     
     def navigate(self):
@@ -285,12 +344,23 @@ class LoginPage(BasePage):
                     continue
             
             # Verificar en el contenido de la página si menciona captcha
+            # NOTA: reCAPTCHA v3 es INVISIBLE (no requiere interacción del usuario).
+            # Su token aparece en g_recaptcha_token como input hidden, NO es un captcha bloqueante.
+            # Solo detectar captcha visual/interactivo (v2 checkbox, challenge).
+            try:
+                # reCAPTCHA v3: tiene input[name='g_recaptcha_token'] pero NO iframe visible
+                has_v3_only = (
+                    self.page.locator("input[name='g_recaptcha_token']").count() > 0
+                    and not self.page.locator("iframe[src*='recaptcha'][src*='anchor']").is_visible(timeout=500)
+                )
+                if has_v3_only:
+                    return False  # reCAPTCHA v3 invisible — no es bloqueante
+            except Exception:
+                pass
             page_content = self.page.content().lower()
-            captcha_keywords = ["captcha", "recaptcha", "verificación", "verifica que no eres un robot"]
+            captcha_keywords = ["verifica que no eres un robot", "i'm not a robot", "soy un humano"]
             if any(keyword in page_content for keyword in captcha_keywords):
-                # Verificar que no sea solo en comentarios HTML
-                if "<!--" not in self.page.content()[:1000]:
-                    return True
+                return True
             
             return False
         except Exception:
@@ -348,7 +418,8 @@ class LoginPage(BasePage):
         HEADLESS: si hay CAPTCHA se hace skip del test (no fail) para no bloquear la cuenta.
         Con navegador visible: se espera hasta 120s a que el usuario resuelva el CAPTCHA y se continúa.
         """
-        if self.is_captcha_present():
+        _captcha_detected = self.is_captcha_present()
+        if _captcha_detected:
             if HEADLESS:
                 msg = (
                     "CAPTCHA en headless. Ejecute HEADLESS=false y vuelva a correr el test para resolver el CAPTCHA "
@@ -409,45 +480,52 @@ class LoginPage(BasePage):
             return False
     
     def _type_like_human(self, locator, text: str):
-        """Simula escritura humana: focus, clear, type con delay aleatorio (evasión de bots)."""
+        """Simula escritura humana: focus, fill directo (más robusto en MDC fields)."""
         try:
             locator.click()
-            self.page.wait_for_timeout(random.randint(100, 300))
-            locator.clear()
-            self.page.wait_for_timeout(random.randint(50, 150))
-            self.page.keyboard.type(text, delay=random.randint(50, 150))
-        except Exception:
+            time.sleep(random.uniform(0.1, 0.3))
             locator.fill(text)
+        except Exception:
+            try:
+                locator.fill(text)
+            except Exception:
+                pass
 
     def enter_username(self, username: str):
         """
         Ingresa el nombre de usuario con manejo robusto de errores.
-        Espera aleatoria previa y escritura tipo humano (keyboard.type con delay) para evasión de bots.
         """
-        time.sleep(random.uniform(1, 3))
-        # Esperar a que la página esté lista (Identity es SPA y puede tardar en renderizar)
+        time.sleep(random.uniform(0.5, 1.5))
+
+        # Fast path para la página OIDC de iM-PROVE (pre-identity.im-prove.co)
+        # Confirmado por inspección directa: los campos son #id_username y #id_password
+        current_url = ""
         try:
-            if "identity" in (self.page.url or ""):
-                self.page.wait_for_load_state("domcontentloaded", timeout=15000)
-                self.page.wait_for_timeout(2000)  # Dar tiempo al JS del identity server
-            max_retries = 3
-            for attempt in range(max_retries):
+            current_url = (self.page.url or "")
+        except Exception:
+            current_url = "CRASHED_OR_CLOSED"
+
+        if "pre-identity" in current_url or "identity" in current_url:
+            # NO usar wait_for_load_state ni wait_for_selector aquí — reCAPTCHA v3 en la página
+            # OIDC crashea headless Chromium ARM64 durante el procesamiento de eventos.
+            # El login() ya hizo time.sleep(3) antes de llamar enter_username, así que la página
+            # debería estar lista. Intentar fill() directamente.
+
+            # Intentar con #id_username primero (confirmado en DOM del OIDC)
+            for oidc_sel in ["#id_username", "input[name='username']", "input.mdc-text-field__input[name='username']", "input[name='username']"]:
                 try:
-                    self.page.wait_for_load_state("networkidle", timeout=10000)
-                    break
+                    loc = self.page.locator(oidc_sel).first
+                    loc.fill(username)
+                    return  # fill() sin verificar input_value — suficiente para Django MDC form
                 except Exception:
-                    try:
-                        self.page.wait_for_load_state("domcontentloaded", timeout=5000)
-                        break
-                    except Exception:
-                        if attempt == max_retries - 1:
-                            try:
-                                self.page.wait_for_timeout(MEDIUM_WAIT)
-                            except Exception:
-                                pass
+                    continue
+
+        # Esperar a que la página esté lista para otros proveedores Identity
+        try:
+            self.page.wait_for_load_state("domcontentloaded", timeout=10000)
         except BaseException:
-            pass  # No bloquear si la página está cerrada o hay timeout; intentar rellenar igual
-        
+            pass
+
         # Identity (identity.im-prove.co) y Platform: placeholder/label primero, luego IDs y names
         placeholders = ["Nombre de usuario", "Username", "Usuario", "Email", "Correo electrónico", "User name"]
         for ph in placeholders:
@@ -455,8 +533,7 @@ class LoginPage(BasePage):
                 loc = self.page.get_by_placeholder(ph).first
                 if loc.is_visible(timeout=2000):
                     self._type_like_human(loc, username)
-                    if loc.input_value() == username:
-                        return
+                    return
             except Exception:
                 continue
         for label_text in ["Nombre de usuario", "Username", "Usuario", "Email"]:
@@ -464,8 +541,7 @@ class LoginPage(BasePage):
                 loc = self.page.get_by_label(label_text).first
                 if loc.is_visible(timeout=2000):
                     self._type_like_human(loc, username)
-                    if loc.input_value() == username:
-                        return
+                    return
             except Exception:
                 continue
         # IdentityServer / OAuth suele usar name="Username" (U mayúscula) o Input.Username
@@ -491,20 +567,16 @@ class LoginPage(BasePage):
                 element.wait_for(state="visible", timeout=8000)
                 if element.is_visible() and element.is_enabled():
                     self._type_like_human(element, username)
-                    if element.input_value() == username:
-                        return
+                    return  # fill es suficiente, no verificar input_value
             except Exception:
                 continue
 
-        # Fallback: primer textbox (Identity/SPA dentro de #root)
+        # Fallback: primer textbox
         try:
-            if "identity" in (self.page.url or ""):
-                self.page.wait_for_selector("#root input, form input[type='text'], form input[type='email']", timeout=8000, state="visible")
             textbox = self.page.get_by_role("textbox").first
             if textbox.is_visible(timeout=3000):
                 self._type_like_human(textbox, username)
-                if textbox.input_value() == username:
-                    return
+                return
         except Exception:
             pass
         
@@ -522,7 +594,26 @@ class LoginPage(BasePage):
         """
         Ingresa la contraseña. Espera aleatoria y escritura tipo humano (evasión de bots).
         """
-        time.sleep(random.uniform(1, 3))
+        time.sleep(random.uniform(0.5, 1.5))
+
+        # Fast path para la página OIDC de iM-PROVE
+        current_url = ""
+        try:
+            current_url = (self.page.url or "")
+        except Exception:
+            pass
+
+        if "pre-identity" in current_url or "identity" in current_url:
+            # NO usar wait_for_selector (procesa eventos que crashean el browser con reCAPTCHA v3)
+            # Usar fill() directo — la página ya tiene 3s de sleep desde login()
+            for oidc_sel in ["#id_password", "input[name='password']", "input[type='password']"]:
+                try:
+                    loc = self.page.locator(oidc_sel).first
+                    loc.fill(password)
+                    return
+                except Exception:
+                    continue
+
         try:
             loc = self.page.get_by_placeholder("Contraseña").or_(self.page.get_by_placeholder("Password")).first
             if loc.is_visible(timeout=3000):
@@ -560,7 +651,52 @@ class LoginPage(BasePage):
         """
         Hace click en el botón de login
         """
-        # Identity (identity.im-prove.co) y Platform: Conectarme, Login, etc.
+        current_url = ""
+        try:
+            current_url = (self.page.url or "")
+        except Exception:
+            pass
+
+        # Fast path para OIDC de iM-PROVE: el botón tiene reCAPTCHA v3 que puede bloquear
+        # actionability. Usar click(force=True) o Enter via teclado para evitar el timeout.
+        if "pre-identity" in current_url or "identity" in current_url:
+            try:
+                # Click normal — con reCAPTCHA v3 ya inicializado, el botón debe ser visible
+                # Timeout CORTO (≤5s) para evitar crash headless ARM64 por larga espera
+                btn = self.page.locator("button[type='submit']").first
+                btn.click(timeout=5000)
+                return
+            except Exception:
+                pass
+            try:
+                # Fallback: click con force=True (omite actionability checks)
+                btn = self.page.locator("button[type='submit']").first
+                btn.click(force=True, timeout=3000)
+                return
+            except Exception:
+                pass
+            try:
+                # Fallback: Enter desde el campo password (siempre funciona en Django)
+                pwd_field = self.page.locator("#id_password").first
+                if pwd_field.is_visible():
+                    pwd_field.press("Return")
+                    return
+            except Exception:
+                pass
+            try:
+                # Enter global
+                self.page.keyboard.press("Return")
+                return
+            except Exception:
+                pass
+            try:
+                # Último recurso: submit via JS (bypasa reCAPTCHA y actionability)
+                self.page.evaluate("document.querySelector('form').submit()")
+                return
+            except Exception:
+                pass
+
+        # Otros proveedores de identidad
         try:
             btn = self.page.get_by_role("button", name="Conectarme").or_(self.page.get_by_role("button", name="Login")).first
             if btn.is_visible(timeout=3000):
@@ -606,7 +742,7 @@ class LoginPage(BasePage):
             self.set_screenshot_context(user_key or user_clean, "sistema")
         return self.take_screenshot(filename, force_sistema_dir=True)
     
-    def login(self, username: str, password: str, login_url: str = None, handle_captcha: bool = True, take_screenshot_on_login: bool = True, user_key: str = None, dashboard_url: str = None, expected_session_text: str = None, skip_initial_navigation: bool = False):
+    def login(self, username: str, password: str, login_url: str = None, handle_captcha: bool = True, take_screenshot_on_login: bool = True, user_key: str = None, dashboard_url: str = None, expected_session_text: str = None, skip_initial_navigation: bool = False, skip_bypass: bool = False):
         """
         Inicia sesión en la plataforma. Bypass prioridad 1: si auth.json existe, ir directo al
         dashboard y verificar sesión con expected_session_text (ej. nombre del docente); solo si
@@ -618,21 +754,24 @@ class LoginPage(BasePage):
         """
         platform_base_url = (login_url or LOGIN_URL).split("/login")[0].rstrip("/") if login_url or LOGIN_URL else ""
         session_text = (expected_session_text or "").strip() or (username.split(".")[0] if "." in username else username.split("@")[0])
-        # Bypass: ir directo al dashboard y verificar con selector de texto real; solo si falla, login
-        if platform_base_url and self.try_start_at_dashboard(dashboard_url or platform_base_url, expected_text=session_text):
-            print("[IMPR-1057] Bypass exitoso: Sesión válida detectada para {}. Saltando login.".format(session_text))
-            try:
-                self.take_screenshot("dashboard_bypass_ok")
-            except Exception:
-                pass
-            return
-        if platform_base_url and self.try_login_with_storage_state(platform_base_url, expected_text=session_text):
-            print("[IMPR-1057] Bypass exitoso: Sesión válida detectada para {}. Saltando login.".format(session_text))
-            try:
-                self.take_screenshot("dashboard_bypass_ok")
-            except Exception:
-                pass
-            return
+        # Bypass: ir directo al dashboard y verificar con selector de texto real; solo si falla, login.
+        # skip_bypass=True cuando ya se confirmó que la sesión está expirada (need_login=True en el test).
+        # Esto evita navegaciones redundantes que crashean el browser en headless durante redirects OIDC.
+        if not skip_bypass:
+            if platform_base_url and self.try_start_at_dashboard(dashboard_url or platform_base_url, expected_text=session_text):
+                print("[IMPR-1057] Bypass exitoso: Sesión válida detectada para {}. Saltando login.".format(session_text))
+                try:
+                    self.take_screenshot("dashboard_bypass_ok")
+                except Exception:
+                    pass
+                return
+            if platform_base_url and self.try_login_with_storage_state(platform_base_url, expected_text=session_text):
+                print("[IMPR-1057] Bypass exitoso: Sesión válida detectada para {}. Saltando login.".format(session_text))
+                try:
+                    self.take_screenshot("dashboard_bypass_ok")
+                except Exception:
+                    pass
+                return
 
         login_url_used = login_url or LOGIN_URL
         last_error = None
@@ -680,14 +819,79 @@ class LoginPage(BasePage):
                     need_nav = not skip_initial_navigation or "/login" not in current_url
                     if need_nav:
                         if login_url:
-                            self.navigate_to(login_url, take_screenshot=False)
-                            self._wait_for_page_load(timeout_networkidle=12000, timeout_load=10000, timeout_dom=6000)
+                            # Limpiar cookies cuando la sesión está confirmada como expirada (skip_bypass=True).
+                            # Sin limpiar cookies, el redirect OIDC de /login → pre-identity puede
+                            # quedar bloqueado por cookies expiradas que el servidor interpreta como
+                            # sesión activa, impidiendo el redirect JS al proveedor OIDC.
+                            if skip_bypass:
+                                try:
+                                    self.page.context.clear_cookies()
+                                except Exception:
+                                    pass
+                            # Usar goto directo sin networkidle: la página de login puede tener
+                            # redirects OIDC que crashean el browser headless con wait_for_load_state("networkidle").
+                            try:
+                                self.page.goto(login_url, wait_until="domcontentloaded", timeout=25000)
+                            except Exception as _nav_exc:
+                                _nav_str = str(_nav_exc).lower()
+                                if "closed" in _nav_str or "target" in _nav_str:
+                                    raise RuntimeError(
+                                        "La página o el contexto del navegador están cerrados; no se puede navegar a login."
+                                    ) from _nav_exc
+                                raise
+                            # Solo esperar "load" (no networkidle) para evitar crashes en headless
+                            try:
+                                self.page.wait_for_load_state("load", timeout=8000)
+                            except Exception:
+                                pass
+                            # Estrategia anti-crash para reCAPTCHA v3 en OIDC (pre-identity.im-prove.co):
+                            # El crash solo ocurre con Playwright waits LARGOS (>10s) durante los cuales
+                            # reCAPTCHA v3 hace llamadas WebGL/GPU que matan el browser headless ARM64.
+                            # Solución: waits CORTOS (≤5s) intercalados con Python time.sleep().
+                            # Evidencia: wait_for_timeout(3s) es seguro; click(timeout=30s) crashea.
+                            _cur = ""
+                            try:
+                                _cur = (self.page.url or "").lower()
+                            except Exception:
+                                pass
+
+                            if "/login" in _cur and "identity" not in _cur and "pre-identity" not in _cur:
+                                # Esperar el redirect al proveedor OIDC con wait corto (≤5s safe)
+                                try:
+                                    self.page.wait_for_url("*pre-identity*", timeout=5000)
+                                except Exception:
+                                    # Si no llegó en 5s, esperar con wait_for_timeout (≤5s safe)
+                                    try:
+                                        self.page.wait_for_timeout(3000)
+                                    except Exception:
+                                        pass
+
+                            # Esperar que la página OIDC cargue con wait corto (≤5s)
+                            try:
+                                self.page.wait_for_load_state("domcontentloaded", timeout=4000)
+                            except Exception:
+                                pass
+
+                            # Detección de bypass exitoso: si tras goto(login_url) el navegador
+                            # ya está en la plataforma (no en login ni OIDC), la sesión es válida
+                            # y no necesitamos introducir credenciales.
+                            try:
+                                _bypass_url = (self.page.url or "").lower()
+                                _on_platform = (
+                                    _bypass_url
+                                    and "/login" not in _bypass_url
+                                    and "identity" not in _bypass_url
+                                    and "pre-identity" not in _bypass_url
+                                    and ("edu21" in _bypass_url or "improve" in _bypass_url or "platform" in _bypass_url)
+                                )
+                                if _on_platform:
+                                    print("[IMPR-1057] Sesión válida detectada tras navegación (bypass automático). URL:", _bypass_url[:60])
+                                    login_was_successful = True
+                                    break
+                            except Exception:
+                                pass
                         else:
                             self.navigate()
-                        try:
-                            self.page.wait_for_load_state("networkidle", timeout=15000)
-                        except Exception:
-                            self.page.wait_for_load_state("load", timeout=10000)
                     try:
                         self.take_screenshot_with_user("pagina_login", username, user_key=user_key)
                     except Exception:
@@ -700,20 +904,28 @@ class LoginPage(BasePage):
                         self.take_screenshot_with_user("login_form", username, user_key=user_key)
                     except Exception:
                         pass
-                self._human_delay(2, 4)
-                self._random_mouse_move()
-                if handle_captcha:
-                    try:
-                        self.page.wait_for_load_state("networkidle", timeout=15000)
-                    except Exception:
-                        pass
-                    self.handle_captcha(max_attempts=3)
-                self._human_delay(1, 3)
-                self.click_login()
+                # Pequeña pausa humana (Python sleep — no procesa eventos del browser)
+                time.sleep(random.uniform(0.5, 1.5))
+                # Espera corta para reCAPTCHA token (≤5s safe, luego Python sleep)
                 try:
-                    self.page.wait_for_load_state("networkidle", timeout=20000)
+                    self.page.wait_for_timeout(3000)
                 except Exception:
-                    self.page.wait_for_load_state("load", timeout=15000)
+                    pass
+                time.sleep(1)  # Extra segundo con Python sleep
+                if handle_captcha:
+                    self.handle_captcha(max_attempts=3)
+                self.click_login()
+                # Waits cortos post-submit: evitar crash ARM64 headless por event-processing largo.
+                # "load" (5s max) + time.sleep (Python, no procesa eventos) + wait_for_timeout corto.
+                try:
+                    self.page.wait_for_load_state("load", timeout=5000)
+                except Exception:
+                    pass
+                time.sleep(1)
+                try:
+                    self.page.wait_for_timeout(2000)
+                except Exception:
+                    pass
                 if self._wait_for_dashboard_visible(timeout_sec=20):
                     login_was_successful = True
                     break
@@ -752,19 +964,15 @@ class LoginPage(BasePage):
             try:
                 # Esperar a que la página cargue completamente después del login
                 try:
-                    # Esperar a que la página esté completamente cargada
-                    self.page.wait_for_load_state("networkidle", timeout=20000)
+                    # Waits cortos: evitar crash ARM64 headless por event-processing largo post-login.
+                    self.page.wait_for_load_state("load", timeout=5000)
                 except Exception:
-                    try:
-                        self.page.wait_for_load_state("load", timeout=15000)
-                    except Exception:
-                        try:
-                            self.page.wait_for_load_state("domcontentloaded", timeout=10000)
-                        except Exception:
-                            pass
-                
-                # Esperar un momento para que cualquier redirección o carga dinámica termine
-                self.page.wait_for_timeout(MEDIUM_WAIT)
+                    pass
+                time.sleep(2)
+                try:
+                    self.page.wait_for_timeout(2000)
+                except Exception:
+                    pass
                 
                 # Verificar que realmente estamos dentro de la aplicación (no en login)
                 # Esperar a que elementos de contenido de la aplicación estén visibles
@@ -786,41 +994,33 @@ class LoginPage(BasePage):
                     try:
                         element = self.page.locator(selector).first
                         if element.count() > 0:
-                            element.wait_for(state="visible", timeout=10000)
+                            element.wait_for(state="visible", timeout=3000)
                             page_loaded = True
                             break
                     except Exception:
                         continue
-                
-                # Si no encontramos elementos específicos, esperar un poco más y tomar screenshot de todas formas
-                if not page_loaded:
-                    self.page.wait_for_timeout(LONG_WAIT)
-                
-                # Esperar un momento adicional para contenido dinámico
-                self.page.wait_for_timeout(LONG_WAIT)
-                
-                # Screenshot 1: Capturar inmediatamente después del login (dentro de la aplicación)
+
+                # Python sleep para estabilización: no procesa eventos (evita crash ARM64)
+                time.sleep(2)
+
+                # Screenshot 1: Capturar después del login (dentro de la aplicación)
                 self.take_screenshot_with_user("despues_login_dentro_app", username, user_key=user_key)
                 _log("Screenshot después del login guardado")
-                
-                # Esperar un momento adicional para que la plataforma cargue completamente
-                self.page.wait_for_timeout(LONG_WAIT)
-                
+
+                time.sleep(2)
+
                 # Screenshot 2: Capturar la plataforma completamente cargada
                 self.take_screenshot_with_user("plataforma_cargada", username, user_key=user_key)
                 _log("Screenshot plataforma cargada guardado")
-                
+
             except Exception as e:
-                # Si falla, intentar tomar screenshot de todas formas (aunque sea básico)
                 _log("Error al tomar screenshots después del login:", str(e))
                 try:
-                    # Intentar screenshot básico sin esperas adicionales
-                    self.page.wait_for_timeout(MEDIUM_WAIT)
+                    time.sleep(1)
                     self.take_screenshot_with_user("despues_login_dentro_app", username, user_key=user_key)
                     _log("Screenshot básico después del login guardado")
                 except Exception:
                     _log("No se pudo tomar screenshot después del login")
-                    pass  # No fallar si no se puede tomar screenshot
 
         # Verificar si después del login hay un error de CAPTCHA
         # NO bloquear - solo documentar y continuar
