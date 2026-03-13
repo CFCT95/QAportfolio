@@ -186,11 +186,14 @@ def test_impr1057_docente_ingreso_reportes(
     _time_test.sleep(2)
     print("[PASO 1] Login exitoso.")
 
-    # --- Paso 2: Asegurar que estamos en reportes (URL correcta para QA puede ser /misc/...) ---
+    # --- Paso 2: Asegurar que estamos en /powerbi donde vive el selector de calendarios ---
+    # Evidencia: el dropdown de calendarios solo está disponible en /powerbi.
+    # Navegar ahí directamente para garantizar que get_available_calendars lo encuentre.
     current_url = page.url or ""
-    if reports_path not in current_url and "/reports" not in current_url and "/misc" not in current_url:
+    powerbi_url = f"{platform_url.rstrip('/')}/powerbi"
+    if "/powerbi" not in current_url:
         try:
-            page.goto(reports_url, wait_until="domcontentloaded", timeout=20000)
+            page.goto(powerbi_url, wait_until="domcontentloaded", timeout=20000)
         except Exception:
             pass
     try:
@@ -205,8 +208,22 @@ def test_impr1057_docente_ingreso_reportes(
 
     # Validación crítica: el selector de ciclos debe aparecer
     calendarios = get_available_calendars(page, timeout=15000)
+    if not calendarios:
+        # Reintento 1: forzar navegación a /powerbi (donde vive el dropdown de calendarios)
+        try:
+            _powerbi_retry = f"{platform_url.rstrip('/')}/powerbi"
+            if "/powerbi" not in (page.url or ""):
+                page.goto(_powerbi_retry, wait_until="domcontentloaded", timeout=20000)
+            try:
+                page.wait_for_load_state("networkidle", timeout=12000)
+            except Exception:
+                pass
+            page.wait_for_timeout(2000)
+            calendarios = get_available_calendars(page, timeout=15000)
+        except Exception:
+            pass
     if not calendarios and (environment or "").lower() == "qa":
-        # Reintento QA: probar la otra ruta (/reports/ o /misc/)
+        # Reintento 2 QA: probar la otra ruta (/reports/ o /misc/)
         alt_path = REPORTS_PATH if reports_path == REPORTS_PATH_QA else REPORTS_PATH_QA
         alt_url = f"{platform_url.rstrip('/')}{alt_path}"
         try:

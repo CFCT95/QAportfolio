@@ -104,12 +104,22 @@ echo ""
 # --- 3. Sesión (auth.json) ---
 echo "[3/4] Sesión (setup_session.py)..."
 AUTH_FILE="evidencias/IMPR-1057/auth.json"
+AUTH_MAX_AGE_SECONDS=14400  # 4 horas; después la sesión Django expira server-side
 NEED_SETUP=1
 if [ -f "$AUTH_FILE" ]; then
   SIZE=$(wc -c < "$AUTH_FILE" 2>/dev/null || echo "0")
   if [ "${SIZE:-0}" -ge 1024 ]; then
-    NEED_SETUP=0
-    echo "      auth.json válido (${SIZE} bytes). Omitiendo setup."
+    # Verificar antigüedad del archivo (macOS: stat -f %m; Linux: stat -c %Y)
+    AUTH_MTIME=$(stat -f %m "$AUTH_FILE" 2>/dev/null || stat -c %Y "$AUTH_FILE" 2>/dev/null || echo 0)
+    NOW=$(date +%s)
+    AUTH_AGE=$(( NOW - AUTH_MTIME ))
+    if [ "$AUTH_AGE" -gt "$AUTH_MAX_AGE_SECONDS" ]; then
+      echo "      auth.json antiguo ($(( AUTH_AGE / 3600 ))h). Regenerando para evitar expiración de sesión..."
+      rm -f "$AUTH_FILE"
+    else
+      NEED_SETUP=0
+      echo "      auth.json válido (${SIZE} bytes, $(( AUTH_AGE / 60 ))min). Omitiendo setup."
+    fi
   fi
 fi
 if [ "$NEED_SETUP" -eq 1 ]; then

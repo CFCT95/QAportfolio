@@ -121,10 +121,10 @@ def browser_type_launch_args():
             chromium_args.extend([
                 "--no-first-run",
                 "--disable-extensions",
-                # Force SwiftShader (CPU-based software GL) as fallback when GPU is disabled.
-                # --disable-gpu alone without a GL fallback causes any WebGL/canvas call
-                # to crash the renderer process on headless ARM64 macOS.
-                # SwiftShader is slower but prevents non-deterministic renderer crashes.
+                # Playwright agrega --use-angle por defecto en headless. Agregar --use-gl=swiftshader
+                # aquí es complementario: ANGLE actúa como capa de abstracción GL y SwiftShader
+                # provee el backend de renderizado software. Esta combinación evita crashes WebGL
+                # en headless ARM64 macOS cuando --disable-gpu está activo.
                 "--use-gl=swiftshader",
             ])
         args["args"] = chromium_args
@@ -144,12 +144,31 @@ def browser_type_launch_args():
     return args
 
 
+_AUTH_MAX_AGE_SECONDS = 4 * 3600  # 4 horas: después la sesión Django expira server-side
+
+
 def _auth_state_valid(auth_path: str) -> bool:
-    """Comprueba si auth.json existe y tiene al menos una cookie no expirada."""
+    """
+    Comprueba si auth.json existe, tiene al menos una cookie no expirada
+    Y fue escrito hace menos de _AUTH_MAX_AGE_SECONDS.
+    Si el archivo es más antiguo se trata como inválido para forzar re-login
+    y evitar el crash SIGABRT en ARM64 headless causado por el redirect OIDC
+    que el servidor lanza cuando la sesión Django ha expirado server-side.
+    """
     import json
     import time
     if not auth_path or not os.path.isfile(auth_path):
         return False
+    try:
+        file_age = time.time() - os.path.getmtime(auth_path)
+        if file_age > _AUTH_MAX_AGE_SECONDS:
+            print(
+                "[conftest] auth.json demasiado antiguo ({:.0f}h); se tratará como inválido "
+                "para forzar re-login y evitar redirect OIDC.".format(file_age / 3600)
+            )
+            return False
+    except Exception:
+        pass
     try:
         with open(auth_path, "r", encoding="utf-8") as f:
             data = json.load(f)
