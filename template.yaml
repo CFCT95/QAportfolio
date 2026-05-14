@@ -1,0 +1,334 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Despliegue Fargate con Versionado
+
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues:
+      - qa
+      - pre
+      - production
+    Description: Entorno donde será desplegado el API
+Mappings:
+  EnvMapping:
+    qa:
+      environment: 'qa'
+      clusterName: '{{resolve:ssm:/qa/improve-automation/clusterName}}'
+      logGroupName: '{{resolve:ssm:/qa/improve-automation/logGroupName}}'
+      imageDocker: '{{resolve:ssm:/qa/improve-automation/imageDocker}}'
+      securityGroupId: '{{resolve:ssm:/dev/improve/securityGroupId}}'
+      subnetId1: '{{resolve:ssm:/dev/improve/subnetId1}}'
+      subnetId2: '{{resolve:ssm:/dev/improve/subnetId2}}'
+      vpcId: '{{resolve:ssm:/dev/improve-automation/vpcId}}'
+      jiraHost: '{{resolve:ssm:/qa/improve-automation/jiraHost}}'
+      jiraEmail: '{{resolve:ssm:/qa/improve-automation/jiraEmail}}'
+      jiraApiToken: '{{resolve:ssm:/qa/improve-automation/jiraApiToken}}'
+      googleChatWebhookUrl: '{{resolve:ssm:/qa/improve-automation/googleChatWebhookUrl}}'
+      dbHost: '{{resolve:ssm:/qa/improve/dbProxyHost}}'
+      dbHostRead: '{{resolve:ssm:/qa/improve/dbProxyHostReadOnly}}'
+      dbUser: '{{resolve:ssm:/qa/improve/dbUser}}'
+      dbName: '{{resolve:ssm:/pru/improve/dbName}}'
+      dbPassword: '{{resolve:ssm:/qa/improve/dbPassword}}'
+      s3BucketName: '{{resolve:ssm:/qa/improve-automation/s3BucketName}}'
+      s3Region: us-east-1
+      accessKeyId: '{{resolve:ssm:/qa/improve-automation/accessKeyId}}'
+      secretAccessKey: '{{resolve:ssm:/qa/improve-automation/secretAccessKey}}'
+      containerDefinitionName: '{{resolve:ssm:/qa/improve-automation/containerDefinitionName}}'
+      qaUserProfesor: '{{resolve:ssm:/qa/improve-automation/qaUserProfesor}}'
+      passwordCristian: '{{resolve:ssm:/qa/improve-automation/passwordCristian}}'
+    pre:
+      environment: 'pre'
+      clusterName: '{{resolve:ssm:/pre/improve-automation/clusterName}}'
+      logGroupName: '{{resolve:ssm:/pre/improve-automation/logGroupName}}'
+      imageDocker: '{{resolve:ssm:/pre/improve-automation/imageDocker}}'
+      securityGroupId: '{{resolve:ssm:/pre/improve/securityGroupId}}'
+      subnetId1: '{{resolve:ssm:/pre/improve/subnetId1}}'
+      subnetId2: '{{resolve:ssm:/pre/improve/subnetId2}}'
+      vpcId: '{{resolve:ssm:/pre/improve-automation/vpcId}}'
+      jiraHost: '{{resolve:ssm:/pre/improve-automation/jiraHost}}'
+      jiraEmail: '{{resolve:ssm:/pre/improve-automation/jiraEmail}}'
+      jiraApiToken: '{{resolve:ssm:/pre/improve-automation/jiraApiToken}}'
+      googleChatWebhookUrl: '{{resolve:ssm:/pre/improve-automation/googleChatWebhookUrl}}'
+      dbHost: '{{resolve:ssm:/pre/improve/dbProxyHost}}'
+      dbHostRead: '{{resolve:ssm:/pre/improve/dbProxyHostReadOnly}}'
+      dbUser: '{{resolve:ssm:/pre/improve/dbUser}}'
+      dbName: '{{resolve:ssm:/pre/improve/dbName}}'
+      dbPassword: '{{resolve:ssm:/pre/improve/dbPassword}}'
+      s3BucketName: '{{resolve:ssm:/pre/improve-automation/s3BucketName}}'
+      s3Region: us-east-1
+      accessKeyId: '{{resolve:ssm:/pre/improve-automation/accessKeyId}}'
+      secretAccessKey: '{{resolve:ssm:/pre/improve-automation/secretAccessKey}}'
+      containerDefinitionName: '{{resolve:ssm:/pre/improve-automation/containerDefinitionName}}'
+      qaUserProfesor: '{{resolve:ssm:/pre/improve-automation/qaUserProfesor}}'
+      passwordCristian: '{{resolve:ssm:/pre/improve-automation/passwordCristian}}'
+Globals:
+  Function:
+    Runtime: nodejs20.x
+    Architectures:
+      - x86_64
+    VpcConfig:
+      SecurityGroupIds:
+        - !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - securityGroupId
+      SubnetIds:
+        - !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - subnetId1
+        - !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - subnetId2
+    Layers:
+      - !Ref libraryLayer
+      - !Ref modulesLayer
+    Environment:
+      Variables:
+        ENVIRONMENT: !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - environment
+        CLUSTER_NAME: !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - clusterName
+        LOG_GROUP_NAME: !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - logGroupName
+        DOCKER_IMAGE: !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - imageDocker
+        SECURITY_GROUP_ID: !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - securityGroupId
+        SUBNET_ID_1: !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - subnetId1
+        SUBNET_ID_2: !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - subnetId2
+        VPC_ID: !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - vpcId
+        JIRA_HOST: !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - jiraHost
+        JIRA_EMAIL: !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - jiraEmail
+        JIRA_API_TOKEN: !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - jiraApiToken
+        GOOGLE_CHAT_WEBHOOK_URL: !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - googleChatWebhookUrl
+        S3_BUCKET_NAME: !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - s3BucketName
+        DBHOST: !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - dbHost
+        DBHOST_READ: !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - dbHostRead
+        DBUSER: !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - dbUser
+        DBNAME: !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - dbName
+        DBPASSWORD: !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - dbPassword
+        ACCESS_KEY_ID: !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - accessKeyId
+        SECRET_ACCESS_KEY: !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - secretAccessKey
+        CONTAINER_DEFINITION_NAME: !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - containerDefinitionName
+        QA_USER_PROFESOR: !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - qaUserProfesor
+        PASSWORD_CRISTIAN: !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - passwordCristian
+Resources:
+  # Layers
+  libraryLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      ContentUri: src/layers/library/
+      CompatibleRuntimes:
+        - nodejs20.x
+    Metadata:
+      BuildMethod: makefile
+
+  modulesLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      ContentUri: src/layers/modules/
+      CompatibleRuntimes:
+        - nodejs20.x
+    Metadata:
+      BuildMethod: makefile
+
+  # 1. El Cluster (Contenedor lógico)
+  AutomationImproveCluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: !FindInMap
+        - EnvMapping
+        - !Ref Environment
+        - clusterName
+
+  # 2. Logs (Para ver qué pasa)
+  AutomationImproveLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !FindInMap
+        - EnvMapping
+        - !Ref Environment
+        - logGroupName
+      RetentionInDays: 30
+
+  # 4. Rol de Ejecución (Permisos para Fargate)
+  AutomationImproveExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+
+  # 5. La Tarea (Receta)
+  AutomationImproveTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub ${AWS::StackName}-app
+      Cpu: '256'
+      Memory: '512'
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      ExecutionRoleArn: !GetAtt AutomationImproveExecutionRole.Arn
+      ContainerDefinitions:
+        - Name: !FindInMap
+          - EnvMapping
+          - !Ref Environment
+          - containerDefinitionName
+          Image: !FindInMap
+            - EnvMapping
+            - !Ref Environment
+            - imageDocker
+          PortMappings:
+            - ContainerPort: 80
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref AutomationImproveLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: ecs
+
+  # 1. La Lambda
+  AutomationImproveLambdaTrigger:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/lambda/trigger
+      Handler: main.handler
+      # IMPORTANTE: Esta lambda necesita permisos para enviar logs y señales
+      Policies:
+        - AWSLambdaBasicExecutionRole
+        - Statement:
+          - Effect: Allow
+            Action:
+              - ecs:RunTask
+            Resource: !Ref AutomationImproveTaskDefinition # Solo permite correr esta tarea
+          - Effect: Allow
+            Action:
+              - iam:PassRole
+            Resource: !GetAtt AutomationImproveExecutionRole.Arn
+      MemorySize: 512
+      Timeout: 30
+      Environment:
+        Variables:
+          # FARGATE CONFIG
+          ECS_CLUSTER_NAME: !Ref AutomationImproveCluster
+          ECS_TASK_ARN: !Ref AutomationImproveTaskDefinition
+          ECS_SUBNET_1: !FindInMap [EnvMapping, !Ref Environment, subnetId1]
+          ECS_SUBNET_2: !FindInMap [EnvMapping, !Ref Environment, subnetId2]
+          ECS_SECURITY_GROUP: !FindInMap [EnvMapping, !Ref Environment, securityGroupId]
+          S3_REGION: !FindInMap
+            - EnvMapping
+            - !Ref Environment
+            - s3Region
+# --- NUEVOS RECURSOS PARA LOGS ---
+
+  # 1. Permiso para que CloudWatch Logs pueda invocar a la Lambda
+  LambdaInvokePermissionLogs:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AutomationImproveLambdaTrigger
+      Principal: logs.amazonaws.com
+      SourceArn: !GetAtt AutomationImproveLogGroup.Arn
+
+  # 2. El Filtro de Suscripción (El Trigger real)
+  LogSubscriptionFilter:
+    Type: AWS::Logs::SubscriptionFilter
+    DependsOn: LambdaInvokePermissionLogs # Importante: Esperar al permiso
+    Properties:
+      LogGroupName: !Ref AutomationImproveLogGroup
+      # Patrón de filtrado: Aquí defines qué buscar.
+      # ?ERROR busca la palabra ERROR. Si quieres todo, usa ""
+      FilterPattern: "?ERROR ?Error ?Exception ?fail" 
+      DestinationArn: !GetAtt AutomationImproveLambdaTrigger.Arn
+
+  # Bucket para uploads (reportes/evidencias IMPR-1057).
+  # Compatible con s3_uploader.py use_acl=False: Object Ownership = BucketOwnerEnforced (ACLs deshabilitados).
+  AutomationImproveS3Bucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !FindInMap
+        - EnvMapping
+        - !Ref Environment
+        - s3BucketName
+      # Sin ACLs: el uploader sube sin ACL (AccessControlListNotSupported). Acceso público vía bucket policy si aplica.
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
