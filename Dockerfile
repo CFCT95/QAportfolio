@@ -1,7 +1,4 @@
-# Dockerfile para AWS Fargate - QA Automation
-# Optimizado para ejecutar pruebas automatizadas con Playwright + Chromium
-
-FROM python:3.9-slim
+FROM python:3.9-slim-bookworm
 
 # Metadatos
 LABEL maintainer="iM-PROVE QA Team"
@@ -23,8 +20,9 @@ ENV PYTHONUNBUFFERED=1 \
 
 # Instalar dependencias del sistema para Chromium (Playwright --with-deps instala la mayoría,
 # pero incluimos explícitamente las críticas para python:3.9-slim / Debian Bookworm)
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    # Herramientas base
+RUN apt-get clean && \
+    apt-get update --fix-missing && \
+    apt-get install -y --no-install-recommends \
     wget \
     gnupg \
     ca-certificates \
@@ -71,9 +69,9 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
-# Instalar Chromium con sus dependencias de sistema automáticamente.
-# --with-deps = equivale a 'playwright install-deps chromium' en una sola pasada.
-RUN playwright install --with-deps chromium
+# Las dependencias de sistema de Chromium se instalan explícitamente via apt-get
+# (bloque anterior). Solo se instala el binario del browser aquí.
+RUN playwright install chromium
 
 # Copiar código de la aplicación
 COPY . .
@@ -83,11 +81,13 @@ RUN mkdir -p evidencias/IMPR-1057/profesor/sistema \
     && mkdir -p reports/screenshots \
     && mkdir -p logs
 
-# Usuario no-root para seguridad (Fargate best practice)
-RUN useradd -m -u 1000 qauser && \
-    chown -R qauser:qauser /app && \
-    chown -R qauser:qauser /ms-playwright 2>/dev/null || true
-USER qauser
+# Asegurar permisos de ejecución en todos los scripts del proyecto
+RUN find /app/scripts -name "*.sh" -exec chmod +x {} \; && \
+    find /app -maxdepth 1 -name "*.sh" -exec chmod +x {} \;
+
+# Ejecutar como root en Fargate: containerd falla al montar el overlay
+# con usuarios no-root ("no users found" en mount callback).
+# Para QA automation con Playwright --no-sandbox, root es necesario y seguro.
 
 # ─────────────────────────────────────────────────────────────────────────────
 # EJECUCIÓN EN FARGATE
