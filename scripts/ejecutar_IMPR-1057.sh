@@ -21,8 +21,8 @@ fi
 # Preservar sesión
 TMP_AUTH=""
 TMP_UA=""
-[ -f "evidencias/IMPR-1057/auth.json" ] && TMP_AUTH=$(mktemp) && cp "evidencias/IMPR-1057/auth.json" "$TMP_AUTH"
-[ -f "evidencias/IMPR-1057/user-agent.txt" ] && TMP_UA=$(mktemp) && cp "evidencias/IMPR-1057/user-agent.txt" "$TMP_UA"
+[ -f "auth.json" ] && TMP_AUTH=$(mktemp) && cp "auth.json" "$TMP_AUTH"
+[ -f "user-agent.txt" ] && TMP_UA=$(mktemp) && cp "user-agent.txt" "$TMP_UA"
 
 # Ruta absoluta del reporte para que siempre se genere en el mismo lugar
 REPORT_HTML="${ROOT_DIR}/evidencias/reporte_IMPR-1057.html"
@@ -31,8 +31,8 @@ REPORT_HTML="${ROOT_DIR}/evidencias/reporte_IMPR-1057.html"
 rm -rf evidencias/IMPR-1057/profesor evidencias/IMPR-1057/fallos evidencias/IMPR-1057/screenshots
 rm -f evidencias/reporte_IMPR-1057.html evidencias/reporte_final.html evidencias/reporte*.html
 mkdir -p evidencias evidencias/IMPR-1057/profesor/sistema
-[ -n "$TMP_AUTH" ] && cp "$TMP_AUTH" "evidencias/IMPR-1057/auth.json" && rm -f "$TMP_AUTH"
-[ -n "$TMP_UA" ] && cp "$TMP_UA" "evidencias/IMPR-1057/user-agent.txt" && rm -f "$TMP_UA"
+[ -n "$TMP_AUTH" ] && cp "$TMP_AUTH" "auth.json" && rm -f "$TMP_AUTH"
+[ -n "$TMP_UA" ] && cp "$TMP_UA" "user-agent.txt" && rm -f "$TMP_UA"
 
 # Python
 if [ -f "$ROOT_DIR/.venv/bin/activate" ]; then source "$ROOT_DIR/.venv/bin/activate"
@@ -85,7 +85,7 @@ echo "IMPR-1057 — Evidencias (Reporte Académico + Rejillas, solo 2 módulos)"
 echo "  Reporte: $REPORT_HTML"
 echo "  Evidencias: evidencias/IMPR-1057/profesor/[ciclo]/"
 echo "  Modo: HEADLESS=$HEADLESS"
-[ -f "evidencias/IMPR-1057/auth.json" ] && echo "  Sesión: auth.json presente" || echo "  Sesión: no hay auth.json (ejecute RUN_ME_FIRST.sh o setup_session.py)"
+[ -f "auth.json" ] && echo "  Sesión: auth.json presente" || echo "  Sesión: no hay auth.json (ejecute RUN_ME_FIRST.sh o setup_session.py)"
 echo ""
 
 BROWSER_NAME="${BROWSER:-chromium}"

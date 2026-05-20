@@ -48,10 +48,10 @@ if ! touch evidencias/IMPR-1057/.write_test 2>/dev/null; then
   exit 1
 fi
 rm -f evidencias/IMPR-1057/.write_test
-if [ -f "evidencias/IMPR-1057/auth.json" ]; then
-  SIZE=$(wc -c < "evidencias/IMPR-1057/auth.json" 2>/dev/null || echo "0")
+if [ -f "auth.json" ]; then
+  SIZE=$(wc -c < "auth.json" 2>/dev/null || echo "0")
   if [ "${SIZE:-0}" -lt 1024 ]; then
-    rm -f evidencias/IMPR-1057/auth.json
+    rm -f auth.json
     echo "      auth.json eliminado (< 1KB)."
   else
     echo "      auth.json existente (${SIZE} bytes)."
@@ -103,7 +103,7 @@ echo ""
 
 # --- 3. Sesión (auth.json) ---
 echo "[3/4] Sesión (setup_session.py)..."
-AUTH_FILE="evidencias/IMPR-1057/auth.json"
+AUTH_FILE="auth.json"
 AUTH_MAX_AGE_SECONDS=14400  # 4 horas; después la sesión Django expira server-side
 NEED_SETUP=1
 if [ -f "$AUTH_FILE" ]; then

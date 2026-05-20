@@ -68,7 +68,6 @@ IMPR_*/
 # Entregas y artefactos locales (no subir)
 *.zip
 entrega*.zip
-auth.json
 user-agent.txt
 
 # Environment variables
