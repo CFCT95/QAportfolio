@@ -114,4 +114,30 @@ if [ -f "$REPORT_HTML" ]; then
     echo "  Abrir manualmente: $REPORT_HTML"
   fi
 fi
+
+# ─── Notificación Google Chat ─────────────────────────────────────────────────
+if [ -n "${GOOGLE_CHAT_WEBHOOK_URL:-}" ]; then
+  RUN_TS=$(date -u +"%Y-%m-%d_%Hh%Mm")
+  ENV_UPPER=$(echo "$ENVIRONMENT" | tr '[:lower:]' '[:upper:]')
+  if [ $EXIT -eq 0 ]; then
+    STATUS="✅ IMPR-1057 — PASSED ($ENV_UPPER)"
+  else
+    STATUS="❌ IMPR-1057 — FAILED ($ENV_UPPER)"
+  fi
+  
+  S3_LINK=""
+  if [ -n "${S3_BUCKET_NAME:-}" ]; then
+    S3_LINK="\nEvidencias S3: https://s3.console.aws.amazon.com/s3/buckets/${S3_BUCKET_NAME}?prefix=reports/${ENVIRONMENT}/IMPR_1057/${RUN_TS}/"
+  fi
+  
+  PAYLOAD=$(cat <<EOF
+{
+  "text": "${STATUS}\nMódulos verificados: Reporte Académico + Rejillas\nAmbiente: ${ENV_UPPER}${S3_LINK}"
+}
+EOF
+)
+  curl -s -X POST -H "Content-Type: application/json" -d "$PAYLOAD" "$GOOGLE_CHAT_WEBHOOK_URL" > /dev/null
+  echo "  Notificación enviada a Google Chat."
+fi
+
 exit $EXIT

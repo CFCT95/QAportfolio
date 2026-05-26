@@ -46,7 +46,7 @@ def main():
             reports_dir=reports_dir,
             release_name=release_name,
             environment=environment,
-            make_public=True
+            make_public=False
         )
         
         # Guardar URLs en un archivo

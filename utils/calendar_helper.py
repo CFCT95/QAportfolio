@@ -7,12 +7,17 @@ import os
 import re
 from typing import List, Dict, Optional
 from playwright.sync_api import Page
+from datetime import datetime
 
 from config.settings import SCREENSHOTS_DIR
 from utils.helpers import wait_for_network_idle
 
 # Patrón para identificar opciones de calendario (ej: "2025 Calendario B", "2024 Calendario B")
 _CALENDAR_OPTION_PATTERN = re.compile(r"20\d{2}\s+Calendario\s+\w+", re.IGNORECASE)
+
+# Años dinámicos para detectar calendarios (año actual y años cercanos)
+_CURRENT_YEAR = datetime.now().year
+_DYNAMIC_YEARS = [str(_CURRENT_YEAR), str(_CURRENT_YEAR - 1), str(_CURRENT_YEAR + 1)]
 
 
 def sanitize_calendar_name(calendar_name: str) -> str:
@@ -61,13 +66,16 @@ def _get_calendars_custom_dropdown(page: Page, timeout: int = 10000) -> List[Dic
         "[class*='ant-select-selector']",
         "[placeholder*='alendario']",
         "[placeholder*='Año']",
-        "button:has-text('2025'), button:has-text('2024')",
-        "div[class*='select']:has-text('2025'), div[class*='select']:has-text('2024')",
     ]
+    # Agregar selectores dinámicos por año
+    for year in _DYNAMIC_YEARS:
+        trigger_selectors.append(f"button:has-text('{year}')")
+        trigger_selectors.append(f"div[class*='select']:has-text('{year}')")
     for sel in trigger_selectors:
         try:
             loc = page.locator(sel).first
-            if loc.is_visible(timeout=2000):
+            # Aumentado timeout de 2000ms a 5000ms para dar más tiempo al trigger
+            if loc.is_visible(timeout=5000):
                 trigger = loc
                 break
         except Exception:
@@ -76,7 +84,7 @@ def _get_calendars_custom_dropdown(page: Page, timeout: int = 10000) -> List[Dic
     # 2) Si no hay combobox/button, buscar cualquier elemento clickable con texto de calendario
     if trigger is None:
         try:
-            for year in ["2025", "2024", "2026"]:
+            for year in _DYNAMIC_YEARS:
                 candidate = page.locator(f"text={year} Calendario").first
                 if candidate.is_visible(timeout=1500):
                     parent = candidate.locator("xpath=ancestor::button | ancestor::*[@role='combobox'] | ancestor::*[contains(@class,'select') or contains(@class,'dropdown')]").first
@@ -114,6 +122,8 @@ def _get_calendars_custom_dropdown(page: Page, timeout: int = 10000) -> List[Dic
         return calendars
 
     try:
+        # Wait explícito antes de hacer click para asegurar que el trigger esté listo
+        page.wait_for_timeout(1000)
         trigger.click()
         page.wait_for_timeout(500)
     except Exception as e:
@@ -133,8 +143,10 @@ def _get_calendars_custom_dropdown(page: Page, timeout: int = 10000) -> List[Dic
         "[class*='MuiListItem']",
         "li:has-text('Calendario')",
         "div[class*='option']:has-text('Calendario')",
-        "span:has-text('2025'), span:has-text('2024')",
     ]
+    # Agregar selectores dinámicos por año
+    for year in _DYNAMIC_YEARS:
+        option_selectors.append(f"span:has-text('{year}')")
     for sel in option_selectors:
         try:
             opts = page.locator(sel).all()
@@ -178,7 +190,7 @@ def _select_calendar_custom_dropdown(page: Page, calendar_label: str, timeout: i
             continue
     if trigger is None:
         try:
-            for year in ["2025", "2024", "2026"]:
+            for year in _DYNAMIC_YEARS:
                 candidate = page.locator(f"text={year} Calendario").first
                 if candidate.is_visible(timeout=1500):
                     parent = candidate.locator("xpath=ancestor::button | ancestor::*[@role='combobox'] | ancestor::*[contains(@class,'select') or contains(@class,'dropdown')]").first
@@ -227,7 +239,10 @@ def get_available_calendars(page: Page, timeout: int = 10000) -> List[Dict[str, 
     """
     # 0) Breve espera a que el control de calendario esté en pantalla (max 3s)
     try:
-        for sel in ["[role='combobox']", "text=Calendario", "text=2025", "select"]:
+        wait_selectors = ["[role='combobox']", "text=Calendario", "select"]
+        for year in _DYNAMIC_YEARS:
+            wait_selectors.append(f"text={year}")
+        for sel in wait_selectors:
             try:
                 page.locator(sel).first.wait_for(state="visible", timeout=min(800, timeout))
                 break
@@ -259,8 +274,6 @@ def get_available_calendars(page: Page, timeout: int = 10000) -> List[Dict[str, 
         "select[name='calendar']",
         # Por contenido de opciones
         "select:has(option:has-text('Calendario'))",
-        "select:has(option:has-text('2024'))",
-        "select:has(option:has-text('2025'))",
         "select:has(option:has-text('calendario'))",
         "[class*='calendar'] select",
         "[class*='Calendar'] select",
@@ -284,7 +297,8 @@ def get_available_calendars(page: Page, timeout: int = 10000) -> List[Dict[str, 
                         for option in options_text[:5]:  # Revisar primeras 5 opciones
                             try:
                                 text = option.inner_text().lower()
-                                if any(keyword in text for keyword in ['calendario', 'calendar', '2024', '2025']):
+                                year_keywords = ['calendario', 'calendar'] + _DYNAMIC_YEARS
+                                if any(keyword in text for keyword in year_keywords):
                                     dropdown = locator
                                     break
                             except Exception:
@@ -323,19 +337,32 @@ def get_available_calendars(page: Page, timeout: int = 10000) -> List[Dict[str, 
     
     if dropdown is None:
         print("   💡 No se encontró <select> nativo, intentando dropdown custom...")
+        try:
+            print(f"   🔍 URL actual: {page.url}")
+        except Exception:
+            print("   🔍 URL actual: no disponible (página cerrada)")
+        try:
+            print(f"   🔍 Título de página: {page.title()}")
+        except Exception:
+            print("   🔍 Título de página: no disponible (página cerrada)")
         calendars = _get_calendars_custom_dropdown(page, timeout)
         if calendars:
             return calendars
         print("⚠️  No se encontró el dropdown de calendario")
         print("   💡 Intentando tomar screenshot de debug...")
         try:
-            debug_dir = os.path.join(SCREENSHOTS_DIR, "sistema")
+            # Usar IMPR_1057_EVIDENCE_BASE para consistencia con test_matriz_profesor_completa.py
+            from config.settings import IMPR_1057_EVIDENCE_BASE
+            debug_dir = os.path.join(IMPR_1057_EVIDENCE_BASE, "profesor", "sistema")
             os.makedirs(debug_dir, exist_ok=True)
             debug_path = os.path.join(debug_dir, "debug_calendario_no_encontrado.png")
-            page.screenshot(path=debug_path, full_page=True)
-            print(f"   📸 Screenshot de debug guardado: {debug_path}")
-        except Exception:
-            pass
+            if not page.is_closed():
+                page.screenshot(path=debug_path, full_page=True)
+                print(f"   📸 Screenshot de debug guardado: {debug_path}")
+            else:
+                print("   ⚠️  No se puede capturar screenshot: página cerrada")
+        except Exception as e:
+            print(f"   ⚠️  Error al capturar screenshot de debug: {str(e)}")
         return calendars
     
     try:
@@ -417,8 +444,6 @@ def select_calendar(page: Page, calendar_label: str, timeout: int = 15000) -> bo
         "select[name='calendario']",
         "select[name='calendar']",
         "select:has(option:has-text('Calendario'))",
-        "select:has(option:has-text('2024'))",
-        "select:has(option:has-text('2025'))",
         "[class*='calendar'] select",
         "select[name*='calendario']",
         "select[name*='calendar']",
@@ -475,7 +500,8 @@ def select_calendar(page: Page, calendar_label: str, timeout: int = 15000) -> bo
                         for option in options[:5]:
                             try:
                                 text = option.inner_text().lower()
-                                if any(keyword in text for keyword in ['calendario', 'calendar', '2024', '2025']):
+                                year_keywords = ['calendario', 'calendar'] + _DYNAMIC_YEARS
+                                if any(keyword in text for keyword in year_keywords):
                                     dropdown = select
                                     break
                             except Exception:
@@ -618,9 +644,9 @@ def validate_calendar_change(page: Page, expected_calendar: str, timeout: int = 
         # Estrategia 1: Verificar que el dropdown muestra el calendario seleccionado
         calendar_selectors = [
             "select:has(option:has-text('Calendario'))",
-            "select:has(option:has-text('2024'))",
-            "select:has(option:has-text('2025'))",
         ]
+        for year in _DYNAMIC_YEARS:
+            calendar_selectors.append(f"select:has(option:has-text('{year}'))")
         
         for selector in calendar_selectors:
             try:

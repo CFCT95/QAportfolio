@@ -3,6 +3,7 @@ Manejo de los módulos de reportes de Platform
 Permite navegar entre los diferentes reportes disponibles y tomar capturas de pantalla
 """
 from playwright.sync_api import Page
+from datetime import datetime
 from pages.base_page import BasePage
 from config.settings import BASE_URL, PLATFORM_URL, REPORTS_PATH, REPORTS_URLS, CALENDARS, SCREENSHOT_WAIT, LONG_WAIT, MEDIUM_WAIT
 from utils.helpers import wait_for_network_idle
@@ -12,6 +13,10 @@ from utils.calendar_helper import (
     validate_calendar_change,
     sanitize_calendar_name,
 )
+
+# Años dinámicos para selectores de calendario
+_CURRENT_YEAR = datetime.now().year
+_DYNAMIC_YEARS = [str(_CURRENT_YEAR), str(_CURRENT_YEAR - 1), str(_CURRENT_YEAR + 1)]
 
 
 class ReportsPage(BasePage):
@@ -42,10 +47,8 @@ class ReportsPage(BasePage):
     MANDATORY_FIELD_MESSAGE = "text=*Campo obligatorio, text=Campo obligatorio"
     REPORT_CONTENT = ".report-content, [class*='report'], [class*='chart'], [class*='graph']"
     
-    # Dropdown de calendario
-    CALENDAR_DROPDOWN = "select:has-text('Calendario'), [class*='calendar'], [data-testid*='calendar'], select option:has-text('2025')"
-    CALENDAR_OPTION_2025_A = "option:has-text('2025 calendario A'), option:has-text('2025 Calendario A')"
-    CALENDAR_OPTION_2025_B = "option:has-text('2025 Calendario B'), option:has-text('2025 calendario B')"
+    # Dropdown de calendario (dinámico por año)
+    CALENDAR_DROPDOWN = "select:has-text('Calendario'), [class*='calendar'], [data-testid*='calendar']"
     
     def __init__(self, page: Page):
         """
@@ -1185,80 +1188,112 @@ class ReportsPage(BasePage):
         Navega al Reporte Académico (PowerBI). URL: {base_url}/powerbi
         Reintentos: hasta 2 intentos; si el iframe no aparece en 15s, reload e intentar de nuevo.
         Si el servidor devuelve error (500), falla rápido para no bloquear los siguientes módulos.
+        Garantiza captura de screenshot en caso de fallo para evidencia.
         """
         url = f"{base_url.rstrip('/')}/powerbi"
         iframe_selector = "iframe[src*='powerbi'], iframe[src*='PowerBI'], iframe[title*='Power'], [class*='powerbi'] iframe"
         fallback_selector = "iframe, [class*='report'], [class*='embed']"
         max_retries = 2
         iframe_visible = False
-        for attempt in range(1, max_retries + 1):
-            if attempt > 1:
-                self.page.reload(wait_until="domcontentloaded", timeout=15000)
-            else:
-                self.page.goto(url, wait_until="domcontentloaded", timeout=15000)
-            try:
-                self.page.wait_for_load_state("networkidle", timeout=10000)
-            except Exception:
+
+        try:
+            for attempt in range(1, max_retries + 1):
+                if attempt > 1:
+                    self.page.reload(wait_until="domcontentloaded", timeout=15000)
+                else:
+                    self.page.goto(url, wait_until="domcontentloaded", timeout=15000)
                 try:
-                    self.page.wait_for_load_state("load", timeout=8000)
+                    self.page.wait_for_load_state("networkidle", timeout=10000)
                 except Exception:
-                    pass
-            timeout_iframe = 15000
-            try:
-                self.page.locator(iframe_selector).first.wait_for(state="visible", timeout=timeout_iframe)
-                iframe_visible = True
-                break
-            except Exception:
+                    try:
+                        self.page.wait_for_load_state("load", timeout=8000)
+                    except Exception:
+                        pass
+                timeout_iframe = 15000
                 try:
-                    self.page.locator(fallback_selector).first.wait_for(state="visible", timeout=5000)
+                    self.page.locator(iframe_selector).first.wait_for(state="visible", timeout=timeout_iframe)
                     iframe_visible = True
                     break
                 except Exception:
+                    try:
+                        self.page.locator(fallback_selector).first.wait_for(state="visible", timeout=5000)
+                        iframe_visible = True
+                        break
+                    except Exception:
+                        pass
+            if not iframe_visible:
+                # Detectar causa real antes de lanzar el timeout: ¿la página muestra un error del servidor?
+                try:
+                    body_text = (self.page.locator("body").inner_text(timeout=3000) or "").lower()
+                    page_url = self.page.url or ""
+                    if "no se pudo cargar" in body_text or "error" in body_text or "500" in body_text:
+                        raise RuntimeError(
+                            f"El reporte PowerBI no cargó: la página muestra un error del servidor "
+                            f"('No se pudo cargar el reporte'). URL: {page_url}"
+                        )
+                except RuntimeError:
+                    raise
+                except Exception:
                     pass
-        if not iframe_visible:
-            # Detectar causa real antes de lanzar el timeout: ¿la página muestra un error del servidor?
+                # Sin mensaje de error detectable: lanzar timeout estándar
+                self.page.locator(iframe_selector).first.wait_for(state="visible", timeout=20000)
+            # Espera dinámica: garantizar que el gráfico/iframe está renderizado al 100% antes del screenshot
             try:
-                body_text = (self.page.locator("body").inner_text(timeout=3000) or "").lower()
-                page_url = self.page.url or ""
-                if "no se pudo cargar" in body_text or "error" in body_text or "500" in body_text:
-                    raise RuntimeError(
-                        f"El reporte PowerBI no cargó: la página muestra un error del servidor "
-                        f"('No se pudo cargar el reporte'). URL: {page_url}"
-                    )
-            except RuntimeError:
-                raise
+                self.page.locator("iframe[src*='powerbi'], iframe[src*='PowerBI']").first.wait_for(state="visible", timeout=8000)
+                self.page.wait_for_timeout(MEDIUM_WAIT)
             except Exception:
-                pass
-            # Sin mensaje de error detectable: lanzar timeout estándar
-            self.page.locator(iframe_selector).first.wait_for(state="visible", timeout=20000)
-        # Espera dinámica: garantizar que el gráfico/iframe está renderizado al 100% antes del screenshot
-        try:
-            self.page.locator("iframe[src*='powerbi'], iframe[src*='PowerBI']").first.wait_for(state="visible", timeout=8000)
-            self.page.wait_for_timeout(MEDIUM_WAIT)
-        except Exception:
-            self.page.wait_for_timeout(MEDIUM_WAIT)
-        if take_screenshot and screenshot_name:
-            self.take_screenshot(screenshot_name)
+                self.page.wait_for_timeout(MEDIUM_WAIT)
+            if take_screenshot and screenshot_name:
+                self.take_screenshot(screenshot_name)
+
+        except Exception as e:
+            # Capturar screenshot de error antes de relanzar la excepción
+            print(f"❌ Error en navigate_to_reporte_academico_impr1057: {str(e)}")
+            print(f"💡 Capturando screenshot de error para evidencia...")
+            try:
+                error_screenshot_name = screenshot_name or "reporte_academico_ERROR"
+                self.take_screenshot(error_screenshot_name)
+                print(f"✅ Screenshot de error guardado: {error_screenshot_name}.png")
+            except Exception as screenshot_error:
+                print(f"⚠️  No se pudo capturar screenshot de error: {str(screenshot_error)}")
+            # Relanzar la excepción original para que el test maneje el error
+            raise
 
     def navigate_to_reporte_rejillas_impr1057(self, base_url: str, take_screenshot: bool = False, screenshot_name: str = None):
         """
         Navega al Reporte de Rejillas de Evaluación. URL: {base_url}/reportRejillaEvaluacion
         Espera dinámica (wait_for_selector) hasta que la tabla esté renderizada al 100%.
+        Garantiza captura de screenshot en caso de fallo para evidencia.
         """
         url = f"{base_url.rstrip('/')}/reportRejillaEvaluacion"
-        self.page.goto(url, wait_until="domcontentloaded", timeout=20000)
+
         try:
-            self.page.wait_for_load_state("networkidle", timeout=15000)
-        except Exception:
-            self.page.wait_for_load_state("load", timeout=12000)
-        table_selector = "table, [role='table'], [class*='table'], [class*='rejilla'], [class*='grid']"
-        try:
-            self.page.locator(table_selector).first.wait_for(state="visible", timeout=15000)
-        except Exception:
-            self.page.locator("main, [role='main'], .report-content").first.wait_for(state="visible", timeout=10000)
-        self.page.wait_for_timeout(MEDIUM_WAIT)
-        if take_screenshot and screenshot_name:
-            self.take_screenshot(screenshot_name)
+            self.page.goto(url, wait_until="domcontentloaded", timeout=20000)
+            try:
+                self.page.wait_for_load_state("networkidle", timeout=15000)
+            except Exception:
+                self.page.wait_for_load_state("load", timeout=12000)
+            table_selector = "table, [role='table'], [class*='table'], [class*='rejilla'], [class*='grid']"
+            try:
+                self.page.locator(table_selector).first.wait_for(state="visible", timeout=15000)
+            except Exception:
+                self.page.locator("main, [role='main'], .report-content").first.wait_for(state="visible", timeout=10000)
+            self.page.wait_for_timeout(MEDIUM_WAIT)
+            if take_screenshot and screenshot_name:
+                self.take_screenshot(screenshot_name)
+
+        except Exception as e:
+            # Capturar screenshot de error antes de relanzar la excepción
+            print(f"❌ Error en navigate_to_reporte_rejillas_impr1057: {str(e)}")
+            print(f"💡 Capturando screenshot de error para evidencia...")
+            try:
+                error_screenshot_name = screenshot_name or "reporte_rejillas_ERROR"
+                self.take_screenshot(error_screenshot_name)
+                print(f"✅ Screenshot de error guardado: {error_screenshot_name}.png")
+            except Exception as screenshot_error:
+                print(f"⚠️  No se pudo capturar screenshot de error: {str(screenshot_error)}")
+            # Relanzar la excepción original para que el test maneje el error
+            raise
 
     def navigate_to_progreso_contenidos_impr1057(self, base_url: str, take_screenshot: bool = False, screenshot_name: str = None):
         """

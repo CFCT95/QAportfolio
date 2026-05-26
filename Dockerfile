@@ -9,8 +9,8 @@ ENV PYTHONUNBUFFERED=1 \
     DEBIAN_FRONTEND=noninteractive \
     # Playwright instala los binarios en /ms-playwright dentro del contenedor
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
-    # Usar Chromium (Firefox no está instalado en esta imagen)
-    BROWSER=chromium \
+    # Usar Firefox
+    BROWSER=firefox \
     # HEADLESS siempre true en Fargate (sin display)
     HEADLESS=true \
     # Entorno por defecto: qa
@@ -18,7 +18,7 @@ ENV PYTHONUNBUFFERED=1 \
     # CI=1 deshabilita animaciones / spinners de algunos frameworks
     CI=1
 
-# Instalar dependencias del sistema para Chromium (Playwright --with-deps instala la mayoría,
+# Instalar dependencias del sistema para Firefox (Playwright --with-deps instala la mayoría,
 # pero incluimos explícitamente las críticas para python:3.9-slim / Debian Bookworm)
 RUN apt-get clean && \
     apt-get update --fix-missing && \
@@ -69,9 +69,9 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
-# Las dependencias de sistema de Chromium se instalan explícitamente via apt-get
+# Las dependencias de sistema de Firefox se instalan explícitamente via apt-get
 # (bloque anterior). Solo se instala el binario del browser aquí.
-RUN playwright install chromium
+RUN playwright install firefox
 
 # Copiar código de la aplicación
 COPY . .

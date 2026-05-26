@@ -114,14 +114,30 @@ export async function updateDatabaseForDb(body) {
  * @returns {Object} - Object with the response
  */
 export async function sendNotification(message) {
-    return await axios({
-        method: 'POST',
-        url: process.env.GOOGLE_CHAT_WEBHOOK_URL,
-        headers: {
-            'Content-Type': 'application/json',
-        },
-        data: JSON.stringify({
-            text: message,
-        }),
-    });
+    try {
+        console.log('[sendNotification] Enviando notificación a Google Chat...');
+        console.log('[sendNotification] Webhook URL:', process.env.GOOGLE_CHAT_WEBHOOK_URL ? process.env.GOOGLE_CHAT_WEBHOOK_URL.substring(0, 50) + '...' : 'UNDEFINED');
+        console.log('[sendNotification] Message:', message);
+        
+        const response = await axios({
+            method: 'POST',
+            url: process.env.GOOGLE_CHAT_WEBHOOK_URL,
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            data: JSON.stringify({
+                text: message,
+            }),
+        });
+        
+        console.log('[sendNotification] Notificación enviada exitosamente. Status:', response.status);
+        return response;
+    } catch (error) {
+        console.error('[sendNotification] ERROR al enviar notificación a Google Chat:', error.message);
+        if (error.response) {
+            console.error('[sendNotification] Status:', error.response.status);
+            console.error('[sendNotification] Data:', error.response.data);
+        }
+        throw error;
+    }
 }

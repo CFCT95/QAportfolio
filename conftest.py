@@ -77,7 +77,7 @@ def verify_playwright_binaries():
         if machine in ("arm64", "aarch64"):
             root = os.path.dirname(os.path.abspath(__file__))
             result = subprocess.run(
-                [sys.executable, "-m", "playwright", "install", "--dry-run", "chromium"],
+                [sys.executable, "-m", "playwright", "install", "--dry-run", "firefox"],
                 capture_output=True,
                 text=True,
                 timeout=30,
@@ -86,7 +86,7 @@ def verify_playwright_binaries():
             if result.returncode != 0:
                 stderr = (result.stderr or "").lower()
                 if "already installed" not in stderr and "installed" not in (result.stdout or "").lower():
-                    print("[Playwright] AVISO: Ejecute 'python -m playwright install chromium' para ARM64.")
+                    print("[Playwright] AVISO: Ejecute 'python -m playwright install firefox' para ARM64.")
     except Exception as e:
         print("[Playwright] Verificación binarios: {}".format(e))
 
@@ -297,10 +297,10 @@ def context(request):
     except Exception:
         pass
 
-    # Bloquear scripts de terceros (GTM, GA, Clarity, Bing) que crashean Chromium headless ARM64.
+    # Bloquear scripts de terceros (GTM, GA, Clarity, Bing) que pueden causar problemas en headless.
     # Estos scripts usan WebGL/GPU features incompatibles con headless en macOS ARM64.
     # El bloqueo es transparente: solo afecta analytics, no funcionalidad de la app.
-    if HEADLESS and BROWSER == "chromium":
+    if HEADLESS:
         _THIRD_PARTY_BLOCK = [
             "googletagmanager.com", "google-analytics.com", "analytics.google.com",
             "clarity.ms", "c.bing.com", "bat.bing.com", "doubleclick.net",
@@ -759,17 +759,19 @@ def pytest_sessionfinish(session, exitstatus):
             from utils.s3_uploader import S3Uploader
             env = os.environ.get("ENVIRONMENT", "qa")
             uploader = S3Uploader()
-            prefix = f"reports/{env}/IMPR_1057"
+            import datetime
+            run_ts = datetime.datetime.utcnow().strftime("%Y-%m-%d_%Hh%Mm")
+            prefix = f"reports/{env}/IMPR_1057/{run_ts}"
             # Subir reporte HTML (evidencias/reporte_IMPR-1057.html)
             report_html = os.path.join(EVIDENCIAS_DIR, "reporte_IMPR-1057.html")
             if os.path.isfile(report_html):
-                uploader.upload_file(report_html, f"{prefix}/reporte_IMPR-1057.html", make_public=True)
+                uploader.upload_file(report_html, f"{prefix}/reporte_IMPR-1057.html", make_public=False)
             # Subir carpeta IMPR-1057 (profesor/[ciclo]/*.png)
             if os.path.isdir(IMPR_1057_EVIDENCE_BASE):
                 uploader.upload_directory(
                     IMPR_1057_EVIDENCE_BASE,
                     f"{prefix}/evidencias",
-                    make_public=True,
+                    make_public=False,
                     file_extensions=[".png", ".jpg", ".jpeg"],
                 )
             print("✅ Subida S3 IMPR-1057 completada")

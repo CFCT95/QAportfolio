@@ -9,7 +9,9 @@ load_dotenv()
 
 # Nombre del Release (para organizar evidencias y screenshots)
 # Se puede sobrescribir con variable de entorno RELEASE_NAME
-RELEASE_NAME = os.getenv("RELEASE_NAME", "Release_11_Diciembre_2025")
+from datetime import datetime
+CURRENT_YEAR = datetime.now().year
+RELEASE_NAME = os.getenv("RELEASE_NAME", f"Release_11_Diciembre_{CURRENT_YEAR}")
 
 # Nombre de la ejecución (para organizar evidencias por ejecución)
 # Sobrescribir con variable de entorno EJECUCION_NAME. IMPR-1057 usa evidencias/IMPR-1057/profesor/
@@ -165,8 +167,8 @@ PROD_USERS_BACKOFFICE = {
 }
 QA_USERS_BACKOFFICE = PROD_USERS_BACKOFFICE
 
-# Configuración del navegador (Chromium por defecto; Firefox ya no se instala en la imagen Docker)
-BROWSER = os.getenv("BROWSER", "chromium").lower().strip() or "chromium"
+# Configuración del navegador (Firefox por defecto)
+BROWSER = os.getenv("BROWSER", "firefox").lower().strip() or "firefox"
 HEADLESS = os.getenv("HEADLESS", "True").lower() == "true"
 
 # Timeouts (en milisegundos)
