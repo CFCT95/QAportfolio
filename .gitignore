@@ -109,6 +109,7 @@ temp_screenshots_*/
 
 # Secrets
 secrets.json
+auth.json
 *.pem
 *.key
 !*.pub
